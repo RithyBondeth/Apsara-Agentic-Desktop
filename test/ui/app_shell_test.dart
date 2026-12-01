@@ -1,0 +1,293 @@
+import 'package:apsara_desktop/app.dart';
+import 'package:apsara_desktop/data/repositories/engine_repository.dart';
+import 'package:apsara_desktop/data/repositories/settings_repository.dart';
+import 'package:apsara_desktop/data/services/mock_engine_transport.dart';
+import 'package:apsara_desktop/domain/models/platform_models.dart';
+import 'package:apsara_desktop/main_config.dart';
+import 'package:apsara_desktop/ui/core/code/code_theme.dart';
+import 'package:apsara_desktop/ui/core/code/syntax_highlighter.dart';
+import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
+import 'package:apsara_desktop/ui/features/platform/view_models/platform_view_model.dart';
+import 'package:apsara_desktop/ui/features/settings/view_models/preferences_view_model.dart';
+import 'package:apsara_desktop/ui/features/shell/views/app_shell.dart';
+import 'package:apsara_desktop/ui/features/workspace/view_models/workspace_view_model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+  });
+
+  testWidgets('renders home greeting, Chat/Plan/Agent modes, composer controls, and platform sidebar', (tester) async {
+    tester.view.physicalSize = const Size(1400, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(transportFactory: (ws) async => MockEngineTransport(workspace: ws)),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New chat'), findsOneWidget);
+    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Plugins & Skills'), findsOneWidget);
+    expect(find.text('Automations'), findsOneWidget);
+    expect(find.text('Remote Phone'), findsOneWidget);
+    expect(find.text('Plan'), findsOneWidget);
+    expect(find.text('Agent'), findsOneWidget);
+    expect(find.text('Phone synced'), findsOneWidget);
+    expect(find.byTooltip('Extended thinking: On'), findsOneWidget);
+    expect(find.byTooltip('Search and tools'), findsOneWidget);
+  });
+
+  testWidgets('transitions smoothly across Plugins, Remote Companion, Automations, and Projects views', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(transportFactory: (ws) async => MockEngineTransport(workspace: ws)),
+    ));
+    await tester.pumpAndSettle();
+
+    // Navigate to Plugins & Skills Marketplace
+    await tester.tap(find.text('Plugins & Skills'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add MCP server'), findsOneWidget);
+    expect(find.text('GitHub'), findsOneWidget);
+
+    // Navigate to Remote Phone Companion
+    await tester.tap(find.text('Remote Phone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remote Companion'), findsOneWidget);
+    expect(find.text('Pair mobile device'), findsOneWidget);
+    expect(find.text('842-917'), findsOneWidget);
+
+    // Rotate pairing code and verify smooth update
+    await tester.tap(find.byTooltip('Rotate pairing code'));
+    await tester.pumpAndSettle();
+    expect(find.text('842-917'), findsNothing);
+
+    // Navigate to Automations
+    await tester.tap(find.text('Automations'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nightly Test & Lint Healer'), findsOneWidget);
+
+    // Navigate to Projects Hub
+    await tester.tap(find.text('Projects'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open your first local project'), findsOneWidget);
+  });
+
+  testWidgets('collapses sidebar to slim 52px icon rail and expands back smoothly', (tester) async {
+    tester.view.physicalSize = const Size(1400, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(transportFactory: (ws) async => MockEngineTransport(workspace: ws)),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Close sidebar (⌘B)'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Open sidebar (⌘B)'), findsOneWidget);
+    expect(find.byTooltip('Remote Companion'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Open sidebar (⌘B)'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close sidebar (⌘B)'), findsOneWidget);
+  });
+
+  testWidgets('streams Extended Thinking, tools, and opens the Split-Pane Artifacts viewer', (tester) async {
+    tester.view.physicalSize = const Size(1400, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsRepository(SharedPreferencesAsync());
+    final engine = EngineRepository(
+      transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+    );
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: settings,
+      engine: engine,
+    ));
+    await tester.pumpAndSettle();
+
+    final wsVm = tester.element(find.byType(AppShell)).read<WorkspaceViewModel>();
+    await tester.runAsync(() => wsVm.open('/tmp/demo'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Explain engine bridge');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Send message (Enter)'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Thought for 2s'), findsOneWidget);
+    expect(find.text('Used list_files'), findsOneWidget);
+    expect(find.text('lib/engine_bridge.dart'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('lib/engine_bridge.dart'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lib/engine_bridge.dart'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('v1 · Latest'), findsOneWidget);
+    expect(find.byTooltip('Close artifact'), findsOneWidget);
+  });
+
+  test('SyntaxHighlighter colorizes keywords, strings, comments, and unified diffs', () {
+    final palette = CodeThemePalette.resolve(CodeThemeId.catppuccinMocha, Brightness.dark);
+    final codeSpan = SyntaxHighlighter.highlight(
+      code: '// header\nclass Demo {\n  final String name = "Apsara";\n}',
+      palette: palette,
+      language: 'dart',
+    );
+    expect(codeSpan.children, isNotNull);
+    expect(codeSpan.toPlainText(), contains('class Demo'));
+
+    final diffSpan = SyntaxHighlighter.highlight(
+      code: '@@ -1,2 +1,2 @@\n-old\n+new',
+      palette: palette,
+      language: 'diff',
+    );
+    expect(diffSpan.children!.length, 3);
+  });
+
+  testWidgets('updates Profile display name and switches Code Syntax Theme in Settings Studio', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(transportFactory: (ws) async => MockEngineTransport(workspace: ws)),
+    ));
+    await tester.pumpAndSettle();
+
+    final shellContext = tester.element(find.byType(AppShell));
+    final platformVm = shellContext.read<PlatformViewModel>();
+    final prefsVm = shellContext.read<PreferencesViewModel>();
+
+    // Open Profile tab in full-page Settings View
+    platformVm.openSettings(tab: 0);
+    await tester.pumpAndSettle();
+    expect(find.text('What should Apsara call you?'), findsOneWidget);
+
+    prefsVm.updateProfile(displayName: 'Makara');
+    await tester.pumpAndSettle();
+    expect(prefsVm.initials, 'M');
+
+    // Switch to Appearance & Code Theme tab and select Tokyo Night
+    await tester.tap(find.text('Appearance & Code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Code syntax theme'), findsOneWidget);
+
+    await tester.tap(find.text('Tokyo Night'));
+    await tester.pumpAndSettle();
+    expect(prefsVm.codeTheme, CodeThemeId.tokyoNight);
+
+    // Navigate back to Chat and verify personalized greeting reflects 'Makara'
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Makara'), findsWidgets);
+  });
+
+  testWidgets('seedDemo loads full multi-project threads, artifacts Preview/Code, and live ApprovalCard', (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+      ),
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // Verify seeded workspaces & threads appear in sidebar
+    expect(find.text('Starred'), findsOneWidget);
+    expect(find.text('Implement apsara serve --stdio JSON-RPC bridge'), findsOneWidget);
+    expect(find.text('Refactor ConsoleUI.confirm_action for mobile push'), findsOneWidget);
+
+    // Select the pending-approval demo thread (actively spinning while awaiting approval)
+    await tester.tap(find.text('Refactor ConsoleUI.confirm_action for mobile push'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Allow once'), findsOneWidget);
+
+    // Approving completes the tool and stops the spinner so pumpAndSettle settles cleanly!
+    await tester.tap(find.text('Allow once'));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow once'), findsNothing);
+    expect(find.text('Verified'), findsOneWidget);
+
+    // Select the flagship multi-artifact thread and open its Markdown spec in Preview mode
+    await tester.tap(find.text('Implement apsara serve --stdio JSON-RPC bridge'));
+    await tester.pumpAndSettle();
+    expect(find.text('Artifacts (3)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Artifacts (3)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Artifacts (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 3').evaluate().length + find.text('3 / 3').evaluate().length, greaterThan(0));
+  });
+
+  testWidgets('Built-in Browser opens tabs, captures JS Console errors, and docks as Split-Pane beside Chat',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    expect(BrowserViewModel.normalizeInputToUrl('localhost:3000'), 'http://localhost:3000');
+    expect(BrowserViewModel.normalizeInputToUrl('flutter.dev'), 'https://flutter.dev');
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // Navigate to full-screen Built-in Browser from Sidebar (distinct from top-bar pill)
+    final platformVm = tester.element(find.byType(AppShell)).read<PlatformViewModel>();
+    platformVm.setSection(NavSection.browser);
+    await tester.pumpAndSettle();
+
+    expect(find.text('localhost:3000 · App Preview'), findsWidgets);
+    expect(find.text('Split beside Chat'), findsOneWidget);
+
+    // Simulate a JS console.error() and verify DevConsole drawer opens automatically
+    await tester.tap(find.text('Simulate console.error()'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('JavaScript Console'), findsOneWidget);
+    expect(find.text('Debug in Chat'), findsOneWidget);
+
+    // Click 'Split beside Chat' to dock the Browser in the right Split-Pane next to Chat
+    await tester.tap(find.text('Split beside Chat'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close browser pane'), findsOneWidget);
+    expect(find.text('How can I help you today?'), findsOneWidget);
+  });
+}

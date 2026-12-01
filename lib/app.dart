@@ -1,0 +1,82 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'data/repositories/engine_repository.dart';
+import 'data/repositories/settings_repository.dart';
+import 'data/services/demo_seed_data.dart';
+import 'main_config.dart';
+import 'ui/core/theme/app_theme.dart';
+import 'ui/features/browser/view_models/browser_view_model.dart';
+import 'ui/features/chat/view_models/chat_view_model.dart';
+import 'ui/features/platform/view_models/platform_view_model.dart';
+import 'ui/features/settings/view_models/preferences_view_model.dart';
+import 'ui/features/shell/views/app_shell.dart';
+import 'ui/features/workspace/view_models/workspace_view_model.dart';
+
+class ApsaraApp extends StatelessWidget {
+  const ApsaraApp({
+    super.key,
+    required this.config,
+    required this.settings,
+    required this.engine,
+  });
+
+  final AppConfig config;
+  final SettingsRepository settings;
+  final EngineRepository engine;
+
+  @override
+  Widget build(BuildContext context) {
+    final seed = config.seedDemo;
+    return MultiProvider(
+      providers: [
+        Provider.value(value: config),
+        Provider.value(value: settings),
+        Provider.value(value: engine),
+        ChangeNotifierProvider(
+          create: (_) => PreferencesViewModel(settings: settings)
+            ..load(defaultPersonalPrefs: seed ? DemoSeedData.defaultPersonalPreferences : null),
+        ),
+        ChangeNotifierProvider(create: (_) => BrowserViewModel()),
+        ChangeNotifierProvider(
+          create: (_) {
+            final vm = PlatformViewModel();
+            if (seed) vm.seedProjectInstructions(DemoSeedData.projectInstructions);
+            return vm;
+          },
+        ),
+        ChangeNotifierProvider(
+          create: (_) => WorkspaceViewModel(engine: engine, settings: settings)
+            ..load(
+              demoSeedPaths: seed ? DemoSeedData.demoWorkspaces : null,
+              autoOpenPath: seed ? DemoSeedData.cliWorkspace : null,
+            ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) {
+            final vm = ChatViewModel(engine: engine);
+            if (seed) {
+              vm.seedDemoData(
+                threadsByWorkspace: DemoSeedData.buildWorkspaceThreads(),
+                initialWorkspace: DemoSeedData.cliWorkspace,
+                approvalThreadId: 'demo-cli-approval',
+                demoApproval: DemoSeedData.demoPendingApproval(),
+              );
+            }
+            return vm;
+          },
+        ),
+      ],
+      child: Consumer<PreferencesViewModel>(
+        builder: (context, prefs, _) => MaterialApp(
+          title: 'Apsara',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: prefs.themeMode,
+          home: const AppShell(),
+        ),
+      ),
+    );
+  }
+}

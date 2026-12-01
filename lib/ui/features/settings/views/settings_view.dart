@@ -1,0 +1,1106 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../../data/repositories/settings_repository.dart';
+import '../../../../data/services/demo_seed_data.dart';
+import '../../../../domain/models/platform_models.dart';
+import '../../../../main_config.dart';
+import '../../../core/code/code_theme.dart';
+import '../../../core/code/syntax_code_block.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/smooth_transitions.dart';
+import '../../chat/view_models/chat_view_model.dart';
+import '../../platform/view_models/platform_view_model.dart';
+import '../../workspace/view_models/workspace_view_model.dart';
+import '../view_models/preferences_view_model.dart';
+
+/// Full-viewport Settings, Profile & Code Theme Studio modeled after Claude Desktop.
+class SettingsView extends StatefulWidget {
+  const SettingsView({
+    super.key,
+    required this.platform,
+    required this.preferences,
+  });
+
+  final PlatformViewModel platform;
+  final PreferencesViewModel preferences;
+
+  @override
+  State<SettingsView> createState() => _SettingsViewState();
+}
+
+class _SettingsViewState extends State<SettingsView> {
+  late int _tab = widget.platform.settingsInitialTab;
+
+  @override
+  void didUpdateWidget(SettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.platform.settingsInitialTab != widget.platform.settingsInitialTab) {
+      _tab = widget.platform.settingsInitialTab;
+    }
+  }
+
+  static const _tabs = [
+    (Icons.person_outline_rounded, 'Profile'),
+    (Icons.palette_outlined, 'Appearance & Code'),
+    (Icons.key_rounded, 'Model Keys (BYOK)'),
+    (Icons.shield_outlined, 'Permissions'),
+    (Icons.keyboard_command_key_rounded, 'Shortcuts'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Top navigation bar with Back button
+        SizedBox(
+          height: 50,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                _BackPillButton(onTap: widget.platform.closeSettings),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(32, 8, 32, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FadeSlideIn(
+                      offsetY: 8,
+                      child: Text(
+                        'Settings',
+                        style: AppTheme.serifStyle(
+                          size: 32,
+                          wght: 430,
+                          opsz: 36,
+                          color: t.ink,
+                          letterSpacing: -0.5,
+                          height: 1.15,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final wide = constraints.maxWidth >= 680;
+                          final navList = Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < _tabs.length; i++)
+                                _SettingsSideTab(
+                                  icon: _tabs[i].$1,
+                                  label: _tabs[i].$2,
+                                  selected: _tab == i,
+                                  onTap: () => setState(() => _tab = i),
+                                ),
+                            ],
+                          );
+
+                          final detailContent = ClaudeViewportSwitcher(
+                            duration: ClaudeMotion.fast,
+                            child: SingleChildScrollView(
+                              key: ValueKey(_tab),
+                              padding: const EdgeInsets.only(bottom: 40, right: 6),
+                              child: switch (_tab) {
+                                0 => _ProfileTab(preferences: widget.preferences),
+                                1 => _AppearanceAndCodeTab(preferences: widget.preferences),
+                                2 => _ProvidersAndCliTab(platform: widget.platform),
+                                3 => _PermissionsTab(platform: widget.platform),
+                                _ => const _ShortcutsTab(),
+                              },
+                            ),
+                          );
+
+                          if (!wide) {
+                            return Column(
+                              children: [
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      for (var i = 0; i < _tabs.length; i++)
+                                        Padding(
+                                          padding: const EdgeInsets.only(right: 6),
+                                          child: ChoiceChip(
+                                            label: Text(_tabs[i].$2),
+                                            selected: _tab == i,
+                                            onSelected: (_) => setState(() => _tab = i),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Expanded(child: detailContent),
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(width: 210, child: navList),
+                              const SizedBox(width: 36),
+                              Expanded(child: detailContent),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BackPillButton extends StatefulWidget {
+  const _BackPillButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  State<_BackPillButton> createState() => _BackPillButtonState();
+}
+
+class _BackPillButtonState extends State<_BackPillButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: ClaudeMotion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: _hovered ? t.subtle : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.arrow_back_rounded, size: 16, color: _hovered ? t.ink : t.inkMuted),
+              const SizedBox(width: 6),
+              Text(
+                'Back',
+                style: AppTheme.sansStyle(
+                  size: 13,
+                  wght: 500,
+                  color: _hovered ? t.ink : t.inkMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSideTab extends StatefulWidget {
+  const _SettingsSideTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SettingsSideTab> createState() => _SettingsSideTabState();
+}
+
+class _SettingsSideTabState extends State<_SettingsSideTab> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: ClaudeMotion.fast,
+          margin: const EdgeInsets.only(bottom: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? t.subtle
+                : _hovered
+                    ? t.subtle.withValues(alpha: 0.55)
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                widget.icon,
+                size: 16.5,
+                color: widget.selected ? t.ink : t.inkMuted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: AppTheme.sansStyle(
+                    size: 13.5,
+                    wght: widget.selected ? 540 : 430,
+                    color: widget.selected ? t.ink : t.inkSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── 0. Profile Tab ────────────────────────────────────────────────────────────
+
+class _ProfileTab extends StatefulWidget {
+  const _ProfileTab({required this.preferences});
+
+  final PreferencesViewModel preferences;
+
+  @override
+  State<_ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<_ProfileTab> {
+  late final _fullNameCtrl = TextEditingController(text: widget.preferences.fullName);
+  late final _displayNameCtrl = TextEditingController(text: widget.preferences.displayName);
+  late final _prefsCtrl = TextEditingController(text: widget.preferences.personalPreferences);
+
+  @override
+  void dispose() {
+    _fullNameCtrl.dispose();
+    _displayNameCtrl.dispose();
+    _prefsCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final prefs = widget.preferences;
+
+    return ListenableBuilder(
+      listenable: prefs,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Avatar & Monogram Color Picker
+                Row(
+                  children: [
+                    UserAvatarBadge(
+                      initials: prefs.initials,
+                      backgroundColor: prefs.avatarColor,
+                      size: 54,
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            prefs.fullName.isEmpty ? 'Operator' : prefs.fullName,
+                            style: AppTheme.serifStyle(size: 20, wght: 530, color: t.ink, height: 1.2),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${prefs.workRole}  ·  Local BYOK Workspace',
+                            style: AppTheme.sansStyle(size: 12.5, wght: 420, color: t.inkMuted),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (var i = 0; i < PreferencesViewModel.avatarSwatches.length; i++)
+                                GestureDetector(
+                                  onTap: () => prefs.updateProfile(avatarColorIndex: i),
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: AnimatedContainer(
+                                      duration: ClaudeMotion.fast,
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        color: PreferencesViewModel.avatarSwatches[i],
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: prefs.avatarColorIndex == i ? t.ink : Colors.transparent,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: prefs.avatarColorIndex == i
+                                          ? const Icon(Icons.check_rounded, size: 12, color: Colors.white)
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Full name', style: AppTheme.sansStyle(size: 13, wght: 520, color: t.ink)),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _fullNameCtrl,
+                            onChanged: (v) => prefs.updateProfile(fullName: v),
+                            decoration: const InputDecoration(hintText: 'Your full name'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'What should Apsara call you?',
+                            style: AppTheme.sansStyle(size: 13, wght: 520, color: t.ink),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _displayNameCtrl,
+                            onChanged: (v) => prefs.updateProfile(displayName: v),
+                            decoration: const InputDecoration(hintText: 'Preferred name'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'What best describes your work?',
+                  style: AppTheme.sansStyle(size: 13, wght: 520, color: t.ink),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: PreferencesViewModel.workRoles.contains(prefs.workRole)
+                      ? prefs.workRole
+                      : PreferencesViewModel.workRoles.first,
+                  dropdownColor: t.card,
+                  borderRadius: BorderRadius.circular(12),
+                  items: [
+                    for (final role in PreferencesViewModel.workRoles)
+                      DropdownMenuItem(
+                        value: role,
+                        child: Text(role, style: AppTheme.sansStyle(size: 13.5, color: t.ink)),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) prefs.updateProfile(workRole: v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'What personal preferences should Apsara consider in responses?',
+                  style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink, height: 1.25),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Your preferences apply across all conversations alongside project-specific instructions.',
+                  style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _prefsCtrl,
+                  minLines: 4,
+                  maxLines: 7,
+                  onChanged: (v) => prefs.updateProfile(personalPreferences: v),
+                  style: AppTheme.sansStyle(size: 13.5, wght: 420, color: t.ink, height: 1.5),
+                  decoration: const InputDecoration(
+                    hintText:
+                        'e.g. Prefer concise diffs, strong static typing, Dart 3 pattern matching, and explain subtle trade-offs briefly.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── 1. Appearance & Code Theme Studio Tab ─────────────────────────────────────
+
+class _AppearanceAndCodeTab extends StatelessWidget {
+  const _AppearanceAndCodeTab({required this.preferences});
+
+  final PreferencesViewModel preferences;
+
+  static const _sampleCode = '''// Live Code Theme Preview · Apsara Engine
+class WorkspaceSession {
+  const WorkspaceSession({required this.root, this.verified = true});
+
+  final String root;
+  final bool verified;
+
+  Future<int> runCheck(List<String> command) async {
+    final result = await Process.run(command.first, command.skip(1).toList());
+    return result.exitCode; // 0 == verified clean
+  }
+}''';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final brightness = Theme.of(context).brightness;
+
+    return ListenableBuilder(
+      listenable: preferences,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Color mode', style: AppTheme.serifStyle(size: 17.5, wght: 520, color: t.ink)),
+                const SizedBox(height: 4),
+                Text(
+                  'Select warm parchment light mode, warm graphite dark mode, or sync with macOS.',
+                  style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+                ),
+                const SizedBox(height: 14),
+                SlidingPillSegmented<ThemeMode>(
+                  items: const [ThemeMode.light, ThemeMode.dark, ThemeMode.system],
+                  selected: preferences.themeMode,
+                  iconBuilder: (m) => switch (m) {
+                    ThemeMode.light => Icons.light_mode_outlined,
+                    ThemeMode.dark => Icons.dark_mode_outlined,
+                    ThemeMode.system => Icons.brightness_auto_outlined,
+                  },
+                  labelBuilder: (m) => switch (m) {
+                    ThemeMode.light => 'Light',
+                    ThemeMode.dark => 'Dark',
+                    ThemeMode.system => 'Auto (System)',
+                  },
+                  onChanged: preferences.setThemeMode,
+                ),
+                const SizedBox(height: 22),
+                Divider(color: t.border, height: 1),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Chat font', style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink)),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Choose editorial serif prose (Claude classic) or clean humanist sans.',
+                            style: AppTheme.sansStyle(size: 12.5, wght: 415, color: t.inkMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SlidingPillSegmented<bool>(
+                      items: const [true, false],
+                      selected: preferences.chatFontSerif,
+                      labelBuilder: (serif) => serif ? 'Default (Serif)' : 'System (Sans)',
+                      onChanged: preferences.setChatFontSerif,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          // Code Syntax Theme Studio
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Code syntax theme', style: AppTheme.serifStyle(size: 18, wght: 520, color: t.ink)),
+                const SizedBox(height: 4),
+                Text(
+                  'Applied across inline fenced code blocks, the Split-Pane Artifacts viewer, and approval diffs.',
+                  style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+                ),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 560 ? 3 : 2;
+                    const gap = 10.0;
+                    final cardWidth = (constraints.maxWidth - (cols - 1) * gap) / cols;
+
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final themeId in CodeThemeId.values)
+                          SizedBox(
+                            width: cardWidth,
+                            child: _CodeThemeSwatchCard(
+                              themeId: themeId,
+                              palette: CodeThemePalette.resolve(themeId, brightness),
+                              selected: preferences.codeTheme == themeId,
+                              onTap: () => preferences.setCodeTheme(themeId),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
+                SyntaxCodeBlock(code: _sampleCode, language: 'dart'),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text(
+                      'Code size (${preferences.codeFontSize.toStringAsFixed(1)}px)',
+                      style: AppTheme.sansStyle(size: 13, wght: 510, color: t.ink),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        min: 11.0,
+                        max: 16.0,
+                        divisions: 10,
+                        activeColor: t.accent,
+                        value: preferences.codeFontSize,
+                        onChanged: preferences.setCodeFontSize,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        activeTrackColor: t.accent,
+                        title: Text('Show line numbers', style: AppTheme.sansStyle(size: 13, wght: 490, color: t.ink)),
+                        value: preferences.showLineNumbers,
+                        onChanged: preferences.setShowLineNumbers,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        activeTrackColor: t.accent,
+                        title: Text('Wrap long lines', style: AppTheme.sansStyle(size: 13, wght: 490, color: t.ink)),
+                        value: preferences.wrapCodeLines,
+                        onChanged: preferences.setWrapCodeLines,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CodeThemeSwatchCard extends StatefulWidget {
+  const _CodeThemeSwatchCard({
+    required this.themeId,
+    required this.palette,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final CodeThemeId themeId;
+  final CodeThemePalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_CodeThemeSwatchCard> createState() => _CodeThemeSwatchCardState();
+}
+
+class _CodeThemeSwatchCardState extends State<_CodeThemeSwatchCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final p = widget.palette;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: ClaudeMotion.fast,
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: widget.selected ? t.subtle.withValues(alpha: 0.65) : t.canvas,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: widget.selected
+                  ? t.accent
+                  : (_hovered ? t.borderFocus : t.border),
+              width: widget.selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Mini code editor window preview
+              Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: p.background,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    for (final c in [p.keyword, p.function, p.string, p.type, p.number])
+                      Container(
+                        width: 10,
+                        height: 10,
+                        margin: const EdgeInsets.only(right: 5),
+                        decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.themeId.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.sansStyle(
+                        size: 12.5,
+                        wght: widget.selected ? 560 : 480,
+                        color: t.ink,
+                      ),
+                    ),
+                  ),
+                  if (widget.selected) Icon(Icons.check_circle_rounded, size: 15, color: t.accent),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── 2. Providers & CLI Tab ────────────────────────────────────────────────────
+
+class _ProvidersAndCliTab extends StatefulWidget {
+  const _ProvidersAndCliTab({required this.platform});
+
+  final PlatformViewModel platform;
+
+  @override
+  State<_ProvidersAndCliTab> createState() => _ProvidersAndCliTabState();
+}
+
+class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
+  final _cliCtrl = TextEditingController();
+  late final SettingsRepository _settings = context.read<SettingsRepository>();
+
+  @override
+  void initState() {
+    super.initState();
+    _settings.engineExecutable().then((v) {
+      if (mounted) _cliCtrl.text = v ?? '';
+    });
+  }
+
+  @override
+  void dispose() {
+    _cliCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _promptKey(BuildContext context, ProviderCredential provider) async {
+    final ctrl = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Configure ${provider.name}',
+          style: AppTheme.serifStyle(size: 19, wght: 510, color: ctx.tokens.ink),
+        ),
+        content: SizedBox(
+          width: 410,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Stored locally in `~/.apsara/credentials.json` (${provider.envVar}). Zero cloud relay.',
+                style: AppTheme.sansStyle(size: 12.5, wght: 420, color: ctx.tokens.inkMuted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                obscureText: provider.id != 'ollama',
+                style: AppTheme.monoStyle(size: 12.5, color: ctx.tokens.ink),
+                decoration: InputDecoration(
+                  labelText: provider.envVar,
+                  hintText: provider.id == 'ollama' ? 'http://127.0.0.1:11434' : 'Paste API key…',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save key')),
+        ],
+      ),
+    );
+    if (saved == true) {
+      widget.platform.updateProviderKey(provider.id, ctrl.text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final config = context.read<AppConfig>();
+
+    return ListenableBuilder(
+      listenable: widget.platform,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Bring-Your-Own-Key Providers', style: AppTheme.serifStyle(size: 18, wght: 520, color: t.ink)),
+                const SizedBox(height: 4),
+                Text(
+                  'Connect model providers directly. All completions stream straight between your Mac and your chosen provider.',
+                  style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+                ),
+                const SizedBox(height: 16),
+                for (final p in widget.platform.providers)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: t.canvas,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: t.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(p.name, style: AppTheme.sansStyle(size: 13.5, wght: 550, color: t.ink)),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      color: p.connected ? t.success.withValues(alpha: 0.14) : t.subtle,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      p.connected ? 'Connected' : 'Not set',
+                                      style: AppTheme.sansStyle(
+                                        size: 10.5,
+                                        wght: 540,
+                                        color: p.connected ? t.success : t.inkFaint,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                p.maskedKey.isEmpty ? p.subtitle : '${p.subtitle} · ${p.maskedKey}',
+                                style: AppTheme.sansStyle(size: 12, wght: 415, color: t.inkMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            minimumSize: Size.zero,
+                          ),
+                          onPressed: () => _promptKey(context, p),
+                          child: Text(p.connected ? 'Update' : 'Add key'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          HoverLiftCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('Apsara Python CLI executable', style: AppTheme.serifStyle(size: 17.5, wght: 520, color: t.ink)),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: t.subtle,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        config.engineMode.name == 'mock' ? 'Preview mode' : 'Stdio engine',
+                        style: AppTheme.sansStyle(size: 11.5, wght: 500, color: t.inkMuted),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Binary launched via `apsara serve --stdio` when connecting to a local workspace.',
+                  style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _cliCtrl,
+                  onChanged: _settings.setEngineExecutable,
+                  style: AppTheme.monoStyle(size: 12.5, wght: 430, color: t.ink),
+                  decoration: const InputDecoration(
+                    hintText: 'Auto-detect (~/.local/bin/apsara, Homebrew, PATH)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── 3. Permissions Tab ────────────────────────────────────────────────────────
+
+class _PermissionsTab extends StatelessWidget {
+  const _PermissionsTab({required this.platform});
+
+  final PlatformViewModel platform;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ListenableBuilder(
+      listenable: platform,
+      builder: (context, _) => HoverLiftCard(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Safety, Checkpoints & Governance', style: AppTheme.serifStyle(size: 18, wght: 520, color: t.ink)),
+            const SizedBox(height: 5),
+            Text(
+              'Every workspace write creates an automatic turn checkpoint before touching disk so changes can be undone.',
+              style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
+            ),
+            const SizedBox(height: 18),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              activeTrackColor: t.accent,
+              title: Text('Enable Remote Phone tunnel', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
+              subtitle: Text('Allow paired phones to observe turns over E2EE relay', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+              value: platform.remoteRelayActive,
+              onChanged: platform.setRemoteRelayActive,
+            ),
+            Divider(color: t.border),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              activeTrackColor: t.accent,
+              title: Text('Forward approvals to paired phone', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
+              subtitle: Text('Approve or deny file writes from iOS/Android notifications', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+              value: platform.mobilePushApprovals,
+              onChanged: platform.setMobilePushApprovals,
+            ),
+            Divider(color: t.border),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              activeTrackColor: t.accent,
+              title: Text('Allow remote verification commands', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
+              subtitle: Text('Permit allowlisted test/lint commands initiated remotely', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+              value: platform.allowRemoteTerminal,
+              onChanged: platform.setAllowRemoteTerminal,
+            ),
+            Divider(color: t.border),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Mockup showcase dataset', style: AppTheme.sansStyle(size: 13.5, wght: 520, color: t.ink)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Restore all demo projects, multi-language threads, artifacts, and pending approval cards.',
+                        style: AppTheme.sansStyle(size: 12, color: t.inkFaint),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final chat = context.read<ChatViewModel>();
+                    final ws = context.read<WorkspaceViewModel>();
+                    platform.seedProjectInstructions(DemoSeedData.projectInstructions);
+                    ws.load(
+                      demoSeedPaths: DemoSeedData.demoWorkspaces,
+                      autoOpenPath: DemoSeedData.cliWorkspace,
+                    );
+                    chat.seedDemoData(
+                      threadsByWorkspace: DemoSeedData.buildWorkspaceThreads(),
+                      initialWorkspace: DemoSeedData.cliWorkspace,
+                      approvalThreadId: 'demo-cli-approval',
+                      demoApproval: DemoSeedData.demoPendingApproval(),
+                      openFirstThread: true,
+                    );
+                    platform.closeSettings();
+                  },
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                  label: const Text('Reload showcase'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── 4. Shortcuts Tab ──────────────────────────────────────────────────────────
+
+class _ShortcutsTab extends StatelessWidget {
+  const _ShortcutsTab();
+
+  static const _shortcuts = [
+    ('New chat', '⌘ N'),
+    ('Search chats & commands', '⌘ K'),
+    ('Toggle sidebar', '⌘ B'),
+    ('Open settings & profile', '⌘ ,'),
+    ('Jump to Chat / Projects / Plugins / Automations / Remote', '⌘ 1 – 5'),
+    ('Approve gated action', '⌘ ↵'),
+    ('Deny gated action', 'Esc'),
+    ('Send prompt', 'Enter'),
+    ('Insert newline', '⇧ Enter'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return HoverLiftCard(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Keyboard Shortcuts', style: AppTheme.serifStyle(size: 18, wght: 520, color: t.ink)),
+          const SizedBox(height: 14),
+          for (final (label, keys) in _shortcuts)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(label, style: AppTheme.sansStyle(size: 13.5, wght: 430, color: t.ink)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: t.subtle,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: t.border),
+                    ),
+                    child: Text(keys, style: AppTheme.monoStyle(size: 11.5, wght: 520, color: t.inkSecondary)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
