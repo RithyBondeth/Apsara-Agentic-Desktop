@@ -311,9 +311,8 @@ class _PluginCard extends StatelessWidget {
                 ),
               ),
               if (plugin.installed) ...[
-                Switch.adaptive(
+                ApsaraSwitch(
                   value: plugin.enabled,
-                  activeTrackColor: t.accent,
                   onChanged: (_) => platform.togglePluginEnabled(plugin.id),
                 ),
               ] else
@@ -422,9 +421,8 @@ class _SkillsList extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Switch.adaptive(
+                    ApsaraSwitch(
                       value: skills[i].enabled,
-                      activeTrackColor: t.accent,
                       onChanged: (_) => platform.toggleSkill(skills[i].id),
                     ),
                   ],

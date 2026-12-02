@@ -51,6 +51,14 @@ class CollapsedSidebarRail extends StatelessWidget {
           return Column(
             children: [
               const SizedBox(height: 44), // macOS traffic lights clearance
+              Tooltip(
+                message: 'Apsara Agentic',
+                child: GestureDetector(
+                  onTap: () => platform.setSection(NavSection.chat),
+                  child: const ApsaraBrandIcon(size: 26, interactive: true),
+                ),
+              ),
+              const SizedBox(height: 10),
               ChromeIconButton(
                 icon: Icons.view_sidebar_outlined,
                 tooltip: 'Open sidebar (⌘B)',
@@ -71,9 +79,12 @@ class CollapsedSidebarRail extends StatelessWidget {
                     child: Container(
                       width: 28,
                       height: 28,
-                      decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                        color: t.accent,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
                       alignment: Alignment.center,
-                      child: const Icon(Icons.add_rounded, size: 17, color: Colors.white),
+                      child: Icon(Icons.add_rounded, size: 17, color: t.accentInk),
                     ),
                   ),
                 ),
@@ -191,27 +202,56 @@ class WorkspaceSidebar extends StatelessWidget {
                 child: SizedBox(
                   height: 46,
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 78, right: 10),
+                    padding: const EdgeInsets.only(left: 74, right: 8),
                     child: Row(
                       children: [
-                        GestureDetector(
-                          onTap: () => platform.setSection(NavSection.chat),
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: Text(
-                              'Apsara',
-                              style: AppTheme.serifStyle(
-                                size: 18.5,
-                                wght: 500,
-                                opsz: 22,
-                                color: t.ink,
-                                letterSpacing: -0.3,
-                                height: 1.15,
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => platform.setSection(NavSection.chat),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const ApsaraBrandIcon(size: 21, interactive: true),
+                                  const SizedBox(width: 7),
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: 'Apsara ',
+                                            style: AppTheme.serifStyle(
+                                              size: 15.5,
+                                              wght: 600,
+                                              opsz: 20,
+                                              color: t.ink,
+                                              letterSpacing: -0.25,
+                                              height: 1.15,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: 'Agentic',
+                                            style: AppTheme.serifStyle(
+                                              size: 15.5,
+                                              wght: 500,
+                                              opsz: 20,
+                                              color: t.accent,
+                                              letterSpacing: -0.25,
+                                              height: 1.15,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 4),
                         ChromeIconButton(
                           icon: Icons.view_sidebar_outlined,
                           tooltip: 'Close sidebar (⌘B)',
@@ -296,7 +336,7 @@ class WorkspaceSidebar extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const PixelDiamondDivider(margin: EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -436,7 +476,10 @@ class _NewChatButtonState extends State<_NewChatButton> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
             decoration: BoxDecoration(
               color: _hovered && widget.enabled ? t.subtle.withValues(alpha: 0.85) : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(
+                color: _hovered && widget.enabled ? t.border : Colors.transparent,
+              ),
             ),
             child: Row(
               children: [
@@ -446,10 +489,10 @@ class _NewChatButtonState extends State<_NewChatButton> {
                   height: 22,
                   decoration: BoxDecoration(
                     color: _hovered && widget.enabled ? t.accentHover : t.accent,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(5),
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(Icons.add_rounded, size: 15, color: Colors.white),
+                  child: Icon(Icons.add_rounded, size: 15, color: t.accentInk),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -523,16 +566,25 @@ class _NavActionRowState extends State<_NavActionRow> {
                 : _hovered && enabled
                     ? t.subtle.withValues(alpha: 0.7)
                     : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: widget.selected ? t.accent.withValues(alpha: 0.35) : Colors.transparent,
+            ),
           ),
           child: Row(
             children: [
+              if (widget.selected) ...[
+                Container(width: 2.5, height: 14, color: t.accent),
+                const SizedBox(width: 7.5),
+              ],
               Icon(
                 widget.icon,
                 size: 16.5,
                 color: !enabled
                     ? t.inkFaint.withValues(alpha: 0.6)
-                    : (_hovered || widget.selected ? t.ink : t.inkMuted),
+                    : widget.selected
+                        ? t.accent
+                        : (_hovered ? t.ink : t.inkMuted),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -549,17 +601,13 @@ class _NavActionRowState extends State<_NavActionRow> {
                 ),
               ),
               if (widget.liveDotColor != null)
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: widget.liveDotColor, shape: BoxShape.circle),
-                )
+                PixelStatusLed(color: widget.liveDotColor!, size: 6)
               else if (widget.badgeCount != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                   decoration: BoxDecoration(
                     color: t.subtleStrong.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     '${widget.badgeCount}',

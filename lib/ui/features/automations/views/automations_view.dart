@@ -208,9 +208,8 @@ class AutomationsView extends StatelessWidget {
                                     label: const Text('Run now'),
                                   ),
                                   const SizedBox(width: 10),
-                                  Switch.adaptive(
+                                  ApsaraSwitch(
                                     value: jobs[i].enabled,
-                                    activeTrackColor: t.accent,
                                     onChanged: (_) => platform.toggleAutomation(jobs[i].id),
                                   ),
                                   ChromeIconButton(

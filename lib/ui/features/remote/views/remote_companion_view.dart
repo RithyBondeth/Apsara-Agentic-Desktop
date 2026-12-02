@@ -454,9 +454,8 @@ class _TogglePolicyRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Switch.adaptive(
+        ApsaraSwitch(
           value: value,
-          activeTrackColor: t.accent,
           onChanged: onChanged,
         ),
       ],

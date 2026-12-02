@@ -166,7 +166,7 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
           decoration: BoxDecoration(
             color: t.bg000,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: t.borderFocus, width: 1.1),
             boxShadow: [
               BoxShadow(
@@ -239,7 +239,8 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
               padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
               decoration: BoxDecoration(
                 color: t.userBubble,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: t.border),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -517,7 +518,11 @@ class _ExtendedThinkingCardState extends State<_ExtendedThinkingCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.activelyThinking) ...[
-                    const ApsaraBrandIcon(size: 14, spinning: true),
+                    const ApsaraMascot(
+                      state: ApsaraMascotState.thinking,
+                      height: 22,
+                      interactive: false,
+                    ),
                     const SizedBox(width: 7),
                   ],
                   Text(
@@ -607,7 +612,7 @@ class _InlineArtifactCardState extends State<_InlineArtifactCard> {
             color: widget.selected
                 ? t.subtle.withValues(alpha: 0.7)
                 : (_hovered ? t.card : t.card.withValues(alpha: 0.8)),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: widget.selected || _hovered ? t.borderFocus : t.border,
             ),
@@ -711,16 +716,16 @@ class _ThinkingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final label = switch (phase) {
-      RunPhase.planning => 'Thinking…',
-      RunPhase.executing => 'Working…',
-      RunPhase.verifying => 'Verifying changes…',
-      RunPhase.unknown => 'Working…',
+    final (mascotState, label) = switch (phase) {
+      RunPhase.planning => (ApsaraMascotState.thinking, 'Thinking…'),
+      RunPhase.executing => (ApsaraMascotState.tools, 'Working…'),
+      RunPhase.verifying => (ApsaraMascotState.verifying, 'Verifying changes…'),
+      RunPhase.unknown => (ApsaraMascotState.tools, 'Working…'),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const ApsaraBrandIcon(size: 18, spinning: true),
+        ApsaraMascot(state: mascotState, height: 30, interactive: false),
         const SizedBox(width: 9),
         AnimatedSwitcher(
           duration: ClaudeMotion.fast,
@@ -736,6 +741,8 @@ class _ThinkingRow extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: 8),
+        const PixelActivityWave(),
       ],
     );
   }
@@ -787,7 +794,11 @@ class _CollapsibleToolsCardState extends State<_CollapsibleToolsCard> {
                 child: Row(
                   children: [
                     if (running.isNotEmpty)
-                      const ApsaraBrandIcon(size: 14, spinning: true)
+                      const ApsaraMascot(
+                        state: ApsaraMascotState.tools,
+                        height: 22,
+                        interactive: false,
+                      )
                     else
                       Icon(Icons.handyman_outlined, size: 14, color: t.inkMuted),
                     const SizedBox(width: 8),
@@ -922,11 +933,27 @@ class _TurnActionBar extends StatelessWidget {
       TurnOutcome.cancelled => ('Stopped', t.inkFaint),
     };
 
+    final leading = switch (outcome) {
+      TurnOutcome.completedVerified => const ApsaraMascot(
+          state: ApsaraMascotState.success,
+          height: 22,
+        ),
+      TurnOutcome.failed => const ApsaraMascot(
+          state: ApsaraMascotState.error,
+          height: 22,
+        ),
+      TurnOutcome.blocked => const ApsaraMascot(
+          state: ApsaraMascotState.approval,
+          height: 22,
+        ),
+      _ => const ApsaraBrandIcon(size: 16, interactive: true),
+    };
+
     return SizedBox(
       height: 30,
       child: Row(
         children: [
-          const ApsaraBrandIcon(size: 15, interactive: true),
+          leading,
           if (note.isNotEmpty) ...[
             const SizedBox(width: 8),
             Text(note, style: AppTheme.sansStyle(size: 12, wght: 450, color: color)),

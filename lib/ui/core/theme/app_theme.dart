@@ -13,51 +13,55 @@ abstract final class ClaudeMotion {
   static const smooth = Curves.easeOutCubic;
 }
 
-/// Exact layered color scale modeled after Claude's (`--bg-000`..`--bg-400`, `--text-100`..`--text-400`).
+/// Layered Apsara Agentic architectural palette aligned with the pixel mascot:
+/// Angkor Sandstone parchment (Light), Khmer Dusk obsidian (Dark),
+/// Temple Gold primary accent, and Celestial Sash Azure secondary accent.
 abstract final class ClaudePalette {
-  // Light scale (warm parchment & alabaster)
-  static const lightBg000 = Color(0xFFFFFFFF); // Composer, popovers, artifact canvas
-  static const lightBg100 = Color(0xFFFAF9F5); // Main reading canvas
-  static const lightBg200 = Color(0xFFF3F1E9); // Sidebar & secondary panels
-  static const lightBg300 = Color(0xFFEBE8DE); // Hover & active sidebar pill
-  static const lightBg400 = Color(0xFFDFDCD0); // Pressed & strong subtle
-  static const lightUserPill = Color(0xFFF0EEE6);
-  static const lightCodeBg = Color(0xFFF5F4EE);
-  static const lightBorder100 = Color(0xFFE6E3D8);
-  static const lightBorder200 = Color(0xFFD5D1C4);
-  static const lightBorder300 = Color(0xFFBEB9AA);
-  static const lightText100 = Color(0xFF141413);
-  static const lightText200 = Color(0xFF3D3D3A);
-  static const lightText300 = Color(0xFF6B6A63);
-  static const lightText400 = Color(0xFF9A988F);
+  // Light scale (warm Angkor sandstone & parchment)
+  static const lightBg000 = Color(0xFFFCFAF2); // Composer, popovers, artifact canvas
+  static const lightBg100 = Color(0xFFF4F2EA); // Main reading canvas
+  static const lightBg200 = Color(0xFFEBE8DE); // Sidebar & secondary panels
+  static const lightBg300 = Color(0xFFE1DDD0); // Hover & active sidebar item
+  static const lightBg400 = Color(0xFFD5D0C1); // Pressed & strong subtle
+  static const lightUserPill = Color(0xFFEBE7DA);
+  static const lightCodeBg = Color(0xFFF0EDE3);
+  static const lightBorder100 = Color(0xFFDAD6C9);
+  static const lightBorder200 = Color(0xFFC2BDB0);
+  static const lightBorder300 = Color(0xFFA6701C);
+  static const lightText100 = Color(0xFF1A202C);
+  static const lightText200 = Color(0xFF333C4E);
+  static const lightText300 = Color(0xFF535C6B);
+  static const lightText400 = Color(0xFF7D8594);
 
-  // Dark scale (warm graphite & charcoal)
-  static const darkBg000 = Color(0xFF2B2A27); // Composer, popovers, elevated cards
-  static const darkBg100 = Color(0xFF21201D); // Main reading canvas
-  static const darkBg200 = Color(0xFF181815); // Sidebar & artifact gutter
-  static const darkBg300 = Color(0xFF32312D); // Hover & active sidebar pill
-  static const darkBg400 = Color(0xFF3E3D38); // Pressed & strong subtle
-  static const darkUserPill = Color(0xFF2F2E2A);
-  static const darkCodeBg = Color(0xFF191816);
-  static const darkBorder100 = Color(0xFF363530);
-  static const darkBorder200 = Color(0xFF47453F);
-  static const darkBorder300 = Color(0xFF5C5A52);
-  static const darkText100 = Color(0xFFEEEEEE);
-  static const darkText200 = Color(0xFFD5D3CB);
-  static const darkText300 = Color(0xFF9E9B92);
-  static const darkText400 = Color(0xFF706D65);
+  // Dark scale (Khmer dusk obsidian slate)
+  static const darkBg000 = Color(0xFF1C2332); // Composer, popovers, elevated cards
+  static const darkBg100 = Color(0xFF12151E); // Main reading canvas
+  static const darkBg200 = Color(0xFF0E1119); // Sidebar & artifact gutter
+  static const darkBg300 = Color(0xFF232B3D); // Hover & active sidebar item
+  static const darkBg400 = Color(0xFF2D364C); // Pressed & strong subtle
+  static const darkUserPill = Color(0xFF1A202E);
+  static const darkCodeBg = Color(0xFF0F131C);
+  static const darkBorder100 = Color(0xFF293246);
+  static const darkBorder200 = Color(0xFF3A4660);
+  static const darkBorder300 = Color(0xFFEDC78B);
+  static const darkText100 = Color(0xFFF3EFE7);
+  static const darkText200 = Color(0xFFD5DAE5);
+  static const darkText300 = Color(0xFF9BA5B9);
+  static const darkText400 = Color(0xFF6B768C);
 
-  // Accents
-  static const terracotta = Color(0xFFC96442);
-  static const terracottaHover = Color(0xFFB65535);
-  static const terracottaDark = Color(0xFFD97757);
-  static const terracottaDarkHover = Color(0xFFE3886A);
-  static const thinkingBlue = Color(0xFF2E6FDB);
-  static const thinkingBlueDark = Color(0xFF5D9DF5);
+  // Apsara main brand colors (Temple Gold + Celestial Sash Azure)
+  static const terracotta = Color(0xFFA66E1B); // Temple Gold (light primary)
+  static const terracottaHover = Color(0xFF8C5B12);
+  static const terracottaDark = Color(0xFFEDC78B); // Luminous Crown Gold (dark primary)
+  static const terracottaDarkHover = Color(0xFFF7D8A5);
+  static const accentInkLight = Color(0xFFFCFAF2);
+  static const accentInkDark = Color(0xFF18150E);
+  static const thinkingBlue = Color(0xFF2E6FD8); // Celestial Sash Azure (light)
+  static const thinkingBlueDark = Color(0xFF61A4FF); // Celestial Sash Azure (dark)
   static const green = Color(0xFF2A7E52);
-  static const greenDark = Color(0xFF4CAF7D);
-  static const danger = Color(0xFFC93B3B);
-  static const dangerDark = Color(0xFFE56B6B);
+  static const greenDark = Color(0xFF54C488);
+  static const danger = Color(0xFFC9433B);
+  static const dangerDark = Color(0xFFEF6C62);
 }
 
 @immutable
@@ -80,6 +84,7 @@ class ApsaraTokens extends ThemeExtension<ApsaraTokens> {
     required this.inkFaint,
     required this.accent,
     required this.accentHover,
+    required this.accentInk,
     required this.thinkingAccent,
     required this.success,
     required this.danger,
@@ -102,6 +107,7 @@ class ApsaraTokens extends ThemeExtension<ApsaraTokens> {
   final Color inkFaint;
   final Color accent;
   final Color accentHover;
+  final Color accentInk;
   final Color thinkingAccent;
   final Color success;
   final Color danger;
@@ -124,6 +130,7 @@ class ApsaraTokens extends ThemeExtension<ApsaraTokens> {
     inkFaint: ClaudePalette.lightText400,
     accent: ClaudePalette.terracotta,
     accentHover: ClaudePalette.terracottaHover,
+    accentInk: ClaudePalette.accentInkLight,
     thinkingAccent: ClaudePalette.thinkingBlue,
     success: ClaudePalette.green,
     danger: ClaudePalette.danger,
@@ -147,6 +154,7 @@ class ApsaraTokens extends ThemeExtension<ApsaraTokens> {
     inkFaint: ClaudePalette.darkText400,
     accent: ClaudePalette.terracottaDark,
     accentHover: ClaudePalette.terracottaDarkHover,
+    accentInk: ClaudePalette.accentInkDark,
     thinkingAccent: ClaudePalette.thinkingBlueDark,
     success: ClaudePalette.greenDark,
     danger: ClaudePalette.dangerDark,
@@ -177,6 +185,7 @@ class ApsaraTokens extends ThemeExtension<ApsaraTokens> {
       inkFaint: l(inkFaint, other.inkFaint),
       accent: l(accent, other.accent),
       accentHover: l(accentHover, other.accentHover),
+      accentInk: l(accentInk, other.accentInk),
       thinkingAccent: l(thinkingAccent, other.thinkingAccent),
       success: l(success, other.success),
       danger: l(danger, other.danger),
@@ -333,8 +342,8 @@ abstract final class AppTheme {
       brightness: brightness,
     ).copyWith(
       primary: t.accent,
-      onPrimary: Colors.white,
-      secondary: t.accent,
+      onPrimary: t.accentInk,
+      secondary: t.thinkingAccent,
       surface: t.card,
       onSurface: t.ink,
       error: t.danger,
@@ -352,6 +361,11 @@ abstract final class AppTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: t.canvas,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: t.accent,
+        selectionColor: t.accent.withValues(alpha: brightness == Brightness.dark ? 0.28 : 0.20),
+        selectionHandleColor: t.accent,
+      ),
       textTheme: base.textTheme.apply(
         fontFamily: primaryFamily,
         bodyColor: t.ink,
@@ -363,8 +377,8 @@ abstract final class AppTheme {
         backgroundColor: t.card,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: t.border),
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: t.borderStrong),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
@@ -373,18 +387,18 @@ abstract final class AppTheme {
         elevation: 10,
         shadowColor: Colors.black.withValues(alpha: brightness == Brightness.dark ? 0.45 : 0.12),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: t.border),
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(color: t.borderStrong),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: t.accent,
-          foregroundColor: Colors.white,
+          foregroundColor: t.accentInk,
           elevation: 0,
-          textStyle: sansStyle(size: 13.5, wght: 520),
+          textStyle: sansStyle(size: 13.5, wght: 560),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -393,7 +407,7 @@ abstract final class AppTheme {
           side: BorderSide(color: t.borderStrong),
           textStyle: sansStyle(size: 13.5, wght: 500),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -401,35 +415,35 @@ abstract final class AppTheme {
           foregroundColor: t.inkMuted,
           textStyle: sansStyle(size: 13.5, wght: 500),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.canvas,
         hintStyle: sansStyle(size: 14, wght: 410, color: t.inkFaint),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(4),
           borderSide: BorderSide(color: t.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(4),
           borderSide: BorderSide(color: t.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: t.borderFocus, width: 1.2),
+          borderRadius: BorderRadius.circular(4),
+          borderSide: BorderSide(color: t.borderFocus, width: 1.25),
         ),
       ),
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 380),
         decoration: BoxDecoration(
-          color: const Color(0xFF1F1E1C),
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          color: const Color(0xFF141824),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFF3A4660)),
         ),
-        textStyle: sansStyle(size: 11.5, wght: 460, color: const Color(0xFFF5F4EF)),
+        textStyle: monoStyle(size: 11, wght: 480, color: const Color(0xFFF3EFE7)),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thickness: WidgetStateProperty.resolveWith((states) {

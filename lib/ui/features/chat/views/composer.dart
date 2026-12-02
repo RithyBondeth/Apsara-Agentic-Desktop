@@ -458,7 +458,7 @@ class _ComposerState extends State<Composer> {
             curve: ClaudeMotion.springOut,
             decoration: BoxDecoration(
               color: dropHover ? t.accent.withValues(alpha: 0.05) : t.bg000,
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(
                 color: dropHover
                     ? t.accent
@@ -467,17 +467,23 @@ class _ComposerState extends State<Composer> {
                         : _hovered
                             ? t.borderStrong
                             : t.border,
-                width: dropHover ? 1.6 : 0.9,
+                width: dropHover ? 1.5 : 1.0,
               ),
               boxShadow: [
+                if (_focused)
+                  BoxShadow(
+                    color: t.accent.withValues(alpha: isDark ? 0.20 : 0.16),
+                    blurRadius: 0,
+                    offset: const Offset(3, 3),
+                  ),
                 BoxShadow(
                   color: Colors.black.withValues(
                     alpha: isDark
-                        ? (_focused ? 0.36 : 0.22)
-                        : (_focused ? 0.075 : 0.04),
+                        ? (_focused ? 0.34 : 0.22)
+                        : (_focused ? 0.06 : 0.035),
                   ),
-                  blurRadius: _focused ? 28 : 18,
-                  offset: Offset(0, _focused ? 6 : 3),
+                  blurRadius: _focused ? 18 : 12,
+                  offset: Offset(0, _focused ? 4 : 2),
                 ),
               ],
             ),
@@ -490,7 +496,7 @@ class _ComposerState extends State<Composer> {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
                       color: t.accent.withValues(alpha: 0.11),
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -638,7 +644,7 @@ class _AtMentionPopupCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: t.borderStrong),
         boxShadow: [
           BoxShadow(
@@ -732,7 +738,7 @@ class _SlashSkillPopupCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: t.borderStrong),
         boxShadow: [
           BoxShadow(
@@ -1030,7 +1036,7 @@ class _SmallComposerActionButtonState extends State<_SmallComposerActionButton> 
             padding: const EdgeInsets.symmetric(horizontal: 8.5),
             decoration: BoxDecoration(
               color: _hovered && widget.onTap != null ? t.subtle : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(5),
               border: Border.all(color: t.border),
             ),
             alignment: Alignment.center,
@@ -1083,7 +1089,7 @@ class _WorkspaceAttachButtonState extends State<_WorkspaceAttachButton> {
                   : hasWorkspace
                       ? t.subtle.withValues(alpha: 0.6)
                       : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(5),
               border: Border.all(
                 color: hasWorkspace ? Colors.transparent : t.border,
               ),
@@ -1188,7 +1194,7 @@ class _ToolsConnectorButtonState extends State<_ToolsConnectorButton> {
           padding: const EdgeInsets.symmetric(horizontal: 8.5),
           decoration: BoxDecoration(
             color: _hovered ? t.subtle : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(5),
             border: Border.all(color: t.border),
           ),
           child: Row(
@@ -1244,7 +1250,7 @@ class _ExtendedThinkingButtonState extends State<_ExtendedThinkingButton> {
               color: widget.active
                   ? t.thinkingAccent.withValues(alpha: 0.11)
                   : (_hovered ? t.subtle : Colors.transparent),
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(5),
               border: Border.all(
                 color: widget.active ? t.thinkingAccent.withValues(alpha: 0.38) : t.border,
               ),
@@ -1327,7 +1333,7 @@ class _StylePickerButtonState extends State<_StylePickerButton> {
             color: customized
                 ? t.thinkingAccent.withValues(alpha: 0.11)
                 : (_hovered ? t.subtle : Colors.transparent),
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(5),
             border: Border.all(
               color: customized ? t.thinkingAccent.withValues(alpha: 0.38) : t.border,
             ),
@@ -1513,7 +1519,7 @@ class _SendOrStopButtonState extends State<_SendOrStopButton> {
       fg = _hovered ? t.canvas : t.ink;
     } else if (widget.canSend) {
       bg = _hovered ? t.accentHover : t.accent;
-      fg = Colors.white;
+      fg = t.accentInk;
     } else {
       bg = t.subtle.withValues(alpha: 0.75);
       fg = t.inkFaint;
@@ -1544,7 +1550,7 @@ class _SendOrStopButtonState extends State<_SendOrStopButton> {
               height: 32,
               decoration: BoxDecoration(
                 color: bg,
-                borderRadius: BorderRadius.circular(widget.running ? 16 : 10),
+                borderRadius: BorderRadius.circular(5),
               ),
               alignment: Alignment.center,
               child: AnimatedSwitcher(
