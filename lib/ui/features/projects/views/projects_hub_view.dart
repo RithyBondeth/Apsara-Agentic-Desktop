@@ -76,48 +76,55 @@ class ProjectsHubView extends StatelessWidget {
       builder: (context, _) {
         final paths = workspaces.recent;
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(40, 28, 40, 48),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 940),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  FadeSlideIn(
-                    offsetY: 8,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Projects',
-                                style: AppTheme.serifStyle(
-                                  size: 32,
-                                  wght: 430,
-                                  opsz: 36,
-                                  color: t.ink,
-                                  letterSpacing: -0.5,
-                                  height: 1.15,
-                                ),
+        return LayoutBuilder(
+          builder: (context, viewport) {
+            final compact = viewport.maxWidth < 680;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(compact ? 20 : 36, 28, compact ? 20 : 36, 48),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 940),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FadeSlideIn(
+                        offsetY: 6,
+                        child: Wrap(
+                          spacing: 16,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.end,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: compact ? viewport.maxWidth : 640),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Projects',
+                                    style: AppTheme.serifStyle(
+                                      size: 32,
+                                      wght: 430,
+                                      opsz: 36,
+                                      color: t.ink,
+                                      letterSpacing: -0.5,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Mount local repositories with persistent instructions, isolated checkpoints, and MCP tools.',
+                                    style: AppTheme.sansStyle(size: 14, wght: 415, color: t.inkMuted),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Mount local repositories with persistent instructions, isolated checkpoints, and MCP tools.',
-                                style: AppTheme.sansStyle(size: 14, wght: 415, color: t.inkMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FilledButton.icon(
-                          onPressed: () async {
-                            await pickAndOpenWorkspace(workspaces, chat);
-                            if (workspaces.current != null) {
-                              platform.setSection(NavSection.chat);
-                            }
+                            ),
+                            FilledButton.icon(
+                              onPressed: () async {
+                                await pickAndOpenWorkspace(workspaces, chat);
+                                if (workspaces.current != null) {
+                                  platform.setSection(NavSection.chat);
+                                }
                           },
                           icon: const Icon(Icons.add_rounded, size: 17),
                           label: const Text('New project'),
@@ -202,6 +209,8 @@ class ProjectsHubView extends StatelessWidget {
               ),
             ),
           ),
+        );
+          },
         );
       },
     );

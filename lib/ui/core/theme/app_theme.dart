@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// Motion constants matching Claude Desktop's calm spring & editorial choreography.
+/// Snappy, 120fps-tuned motion tokens inspired by native macOS & Linear.
 abstract final class ClaudeMotion {
-  static const micro = Duration(milliseconds: 100);
-  static const fast = Duration(milliseconds: 150);
-  static const medium = Duration(milliseconds: 260);
-  static const panel = Duration(milliseconds: 320);
-  static const entrance = Duration(milliseconds: 420);
+  static const micro = Duration(milliseconds: 65);
+  static const fast = Duration(milliseconds: 105);
+  static const medium = Duration(milliseconds: 155);
+  static const panel = Duration(milliseconds: 175);
+  static const entrance = Duration(milliseconds: 145);
 
-  /// Crisp exponential ease-out used across Claude's drawers, split-panes, and accordions.
-  static const springOut = Cubic(0.16, 1.0, 0.3, 1.0);
-  static const smooth = Cubic(0.22, 1.0, 0.36, 1.0);
+  /// Fast initial snap with a crisp, zero-drag settle.
+  static const springOut = Cubic(0.2, 0.9, 0.2, 1.0);
+  static const smooth = Curves.easeOutCubic;
 }
 
 /// Exact layered color scale modeled after Claude's (`--bg-000`..`--bg-400`, `--text-100`..`--text-400`).
@@ -188,19 +188,37 @@ extension ApsaraThemeX on BuildContext {
   ApsaraTokens get tokens => Theme.of(this).extension<ApsaraTokens>()!;
 }
 
+enum AppFontStyle {
+  ubuntu('Ubuntu'),
+  editorial('Editorial Serif'),
+  inter('Inter Sans');
+
+  const AppFontStyle(this.label);
+  final String label;
+
+  static AppFontStyle fromName(String? raw) =>
+      AppFontStyle.values.firstWhere((e) => e.name == raw, orElse: () => AppFontStyle.ubuntu);
+}
+
 abstract final class AppTheme {
+  static const ubuntu = 'Ubuntu';
   static const serif = 'ClaudeSerif';
   static const sans = 'ClaudeSans';
   static const mono = 'ClaudeMono';
   static const _fallback = ['NotoSansKhmer'];
+
+  /// Active app-wide typography style (defaults to Ubuntu).
+  static AppFontStyle activeFontStyle = AppFontStyle.ubuntu;
 
   static FontWeight _approxWeight(double wght) {
     final stepped = ((wght.clamp(100, 900) / 100).round() * 100).clamp(100, 900);
     return FontWeight.values[(stepped ~/ 100) - 1];
   }
 
-  /// Variable editorial serif (`Source Serif 4` — Copernicus/Tiempos counterpart)
-  /// with continuous `wght` (200..900) and optical size `opsz` (8..60) axes.
+  static FontWeight _ubuntuWeight(double wght) => wght >= 540 ? FontWeight.w700 : FontWeight.w400;
+
+  /// Display & editorial headings/prose — renders in Ubuntu when `AppFontStyle.ubuntu` is active,
+  /// or variable `Source Serif 4` in Editorial mode.
   static TextStyle serifStyle({
     double size = 16.5,
     double wght = 405,
@@ -210,6 +228,28 @@ abstract final class AppTheme {
     double letterSpacing = -0.08,
     FontStyle fontStyle = FontStyle.normal,
   }) {
+    if (activeFontStyle == AppFontStyle.ubuntu) {
+      return TextStyle(
+        fontFamily: ubuntu,
+        fontFamilyFallback: _fallback,
+        fontSize: size,
+        fontWeight: _ubuntuWeight(wght),
+        fontStyle: fontStyle,
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      );
+    }
+    if (activeFontStyle == AppFontStyle.inter) {
+      return sansStyle(
+        size: size,
+        wght: wght,
+        opsz: opsz,
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      ).copyWith(fontStyle: fontStyle);
+    }
     final optical = (opsz ?? size).clamp(8.0, 60.0);
     return TextStyle(
       fontFamily: serif,
@@ -227,7 +267,8 @@ abstract final class AppTheme {
     );
   }
 
-  /// Variable humanist sans (`Inter` — Styrene counterpart) with `wght` and `opsz` axes.
+  /// UI labels, body text & controls — renders in Ubuntu when `AppFontStyle.ubuntu` is active,
+  /// or variable `Inter` otherwise.
   static TextStyle sansStyle({
     double size = 14,
     double wght = 430,
@@ -236,6 +277,17 @@ abstract final class AppTheme {
     double height = 1.45,
     double letterSpacing = -0.12,
   }) {
+    if (activeFontStyle == AppFontStyle.ubuntu) {
+      return TextStyle(
+        fontFamily: ubuntu,
+        fontFamilyFallback: _fallback,
+        fontSize: size,
+        fontWeight: _ubuntuWeight(wght),
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      );
+    }
     final optical = (opsz ?? size).clamp(14.0, 32.0);
     return TextStyle(
       fontFamily: sans,
@@ -290,17 +342,18 @@ abstract final class AppTheme {
       outlineVariant: t.borderStrong,
     );
 
+    final primaryFamily = activeFontStyle == AppFontStyle.ubuntu ? ubuntu : sans;
     final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      fontFamily: sans,
+      fontFamily: primaryFamily,
     );
 
     return base.copyWith(
       scaffoldBackgroundColor: t.canvas,
       textTheme: base.textTheme.apply(
-        fontFamily: sans,
+        fontFamily: primaryFamily,
         bodyColor: t.ink,
         displayColor: t.ink,
         fontFamilyFallback: _fallback,
@@ -377,6 +430,29 @@ abstract final class AppTheme {
           border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
         ),
         textStyle: sansStyle(size: 11.5, wght: 460, color: const Color(0xFFF5F4EF)),
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
+            return 7.0;
+          }
+          return 5.0;
+        }),
+        radius: const Radius.circular(999),
+        crossAxisMargin: 3,
+        mainAxisMargin: 6,
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          final isDark = brightness == Brightness.dark;
+          if (states.contains(WidgetState.dragged)) {
+            return t.inkMuted.withValues(alpha: isDark ? 0.55 : 0.45);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return t.inkMuted.withValues(alpha: isDark ? 0.40 : 0.32);
+          }
+          return t.inkFaint.withValues(alpha: isDark ? 0.24 : 0.20);
+        }),
+        trackColor: WidgetStateProperty.all(Colors.transparent),
+        trackBorderColor: WidgetStateProperty.all(Colors.transparent),
       ),
       extensions: [t],
     );

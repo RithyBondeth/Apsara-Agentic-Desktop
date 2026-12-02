@@ -144,7 +144,14 @@ class _ArtifactPanelState extends State<ArtifactPanel> {
                 PopupMenuButton<CodeThemeId>(
                   tooltip: 'Code theme (${prefs.codeTheme.label})',
                   position: PopupMenuPosition.under,
-                  onSelected: prefs.setCodeTheme,
+                  onSelected: (theme) {
+                    prefs.setCodeTheme(theme);
+                    ApsaraToast.show(
+                      context,
+                      'Code theme: ${theme.label}',
+                      icon: Icons.palette_outlined,
+                    );
+                  },
                   itemBuilder: (ctx) => [
                     PopupMenuItem<CodeThemeId>(
                       enabled: false,

@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Shared-axis / fade-scale spatial switcher used when transitioning between
-/// top-level platform views (Chat, Projects, Plugins, Automations, Remote).
+/// Crisp, zero-mud spatial switcher for top-level views (Chat, Browser, Projects, Plugins, Settings).
 class ClaudeViewportSwitcher extends StatelessWidget {
   const ClaudeViewportSwitcher({
     super.key,
     required this.child,
-    this.duration = const Duration(milliseconds: 280),
+    this.duration = const Duration(milliseconds: 125),
   });
 
   final Widget child;
@@ -18,8 +17,9 @@ class ClaudeViewportSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
       duration: duration,
+      reverseDuration: const Duration(milliseconds: 65),
       switchInCurve: ClaudeMotion.springOut,
-      switchOutCurve: Curves.easeInCubic,
+      switchOutCurve: Curves.easeOut,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         fit: StackFit.expand,
         children: [
@@ -28,24 +28,15 @@ class ClaudeViewportSwitcher extends StatelessWidget {
         ],
       ),
       transitionBuilder: (child, animation) {
-        final offsetAnim = Tween<Offset>(
-          begin: const Offset(0, 0.014),
+        final isIncoming = animation.status != AnimationStatus.reverse;
+        final slide = Tween<Offset>(
+          begin: isIncoming ? const Offset(0, 0.008) : Offset.zero,
           end: Offset.zero,
-        ).animate(CurvedAnimation(parent: animation, curve: ClaudeMotion.springOut));
-        final scaleAnim = Tween<double>(
-          begin: 0.99,
-          end: 1.0,
         ).animate(CurvedAnimation(parent: animation, curve: ClaudeMotion.springOut));
 
         return FadeTransition(
           opacity: animation,
-          child: SlideTransition(
-            position: offsetAnim,
-            child: ScaleTransition(
-              scale: scaleAnim,
-              child: child,
-            ),
-          ),
+          child: SlideTransition(position: slide, child: child),
         );
       },
       child: child,
@@ -53,9 +44,9 @@ class ClaudeViewportSwitcher extends StatelessWidget {
   }
 }
 
-/// Smooth macOS / Claude Desktop sliding segmented pill control with an animated
-/// floating background thumb that glides between options using `ClaudeMotion.springOut`.
-class SlidingPillSegmented<T> extends StatelessWidget {
+/// Snappy macOS segmented pill control with a real physically gliding background thumb
+/// that slides smoothly between variable-width segments.
+class SlidingPillSegmented<T> extends StatefulWidget {
   const SlidingPillSegmented({
     super.key,
     required this.items,
@@ -74,31 +65,112 @@ class SlidingPillSegmented<T> extends StatelessWidget {
   final bool compact;
 
   @override
+  State<SlidingPillSegmented<T>> createState() => _SlidingPillSegmentedState<T>();
+}
+
+class _SlidingPillSegmentedState<T> extends State<SlidingPillSegmented<T>> {
+  final _trackKey = GlobalKey();
+  late List<GlobalKey> _itemKeys = _buildKeys(widget.items.length);
+  double? _thumbLeft;
+  double? _thumbWidth;
+  bool _hasMeasured = false;
+
+  static List<GlobalKey> _buildKeys(int count) => List<GlobalKey>.generate(count, (_) => GlobalKey());
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleMeasure();
+  }
+
+  @override
+  void didUpdateWidget(SlidingPillSegmented<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items.length != widget.items.length) {
+      _itemKeys = _buildKeys(widget.items.length);
+      _hasMeasured = false;
+    }
+    _scheduleMeasure();
+  }
+
+  void _scheduleMeasure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final index = widget.items.indexOf(widget.selected).clamp(0, widget.items.length - 1);
+      final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
+      final itemBox = _itemKeys[index].currentContext?.findRenderObject() as RenderBox?;
+      if (trackBox == null || itemBox == null || !trackBox.hasSize || !itemBox.hasSize) return;
+
+      final localOffset = itemBox.localToGlobal(Offset.zero, ancestor: trackBox);
+      final nextLeft = localOffset.dx;
+      final nextWidth = itemBox.size.width;
+      if (_thumbLeft != nextLeft || _thumbWidth != nextWidth) {
+        setState(() {
+          _thumbLeft = nextLeft;
+          _thumbWidth = nextWidth;
+          _hasMeasured = true;
+        });
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final activeIndex = items.indexOf(selected).clamp(0, items.length - 1);
-    final pad = compact ? 2.5 : 3.0;
-    final itemHeight = compact ? 26.0 : 30.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeIndex = widget.items.indexOf(widget.selected).clamp(0, widget.items.length - 1);
+    final pad = widget.compact ? 2.5 : 3.0;
+    final itemHeight = widget.compact ? 26.0 : 30.0;
+    final thumbRadius = widget.compact ? 7.0 : 8.0;
 
     return Container(
       padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
-        color: t.subtle.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(compact ? 9 : 10.5),
+        color: t.subtle.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(widget.compact ? 9 : 10.5),
         border: Border.all(color: t.border.withValues(alpha: 0.7)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Stack(
+        key: _trackKey,
         children: [
-          for (var i = 0; i < items.length; i++)
-            _SegmentButton(
-              label: labelBuilder(items[i]),
-              icon: iconBuilder?.call(items[i]),
-              active: i == activeIndex,
+          if (_thumbLeft != null && _thumbWidth != null)
+            AnimatedPositioned(
+              duration: _hasMeasured ? ClaudeMotion.medium : Duration.zero,
+              curve: ClaudeMotion.springOut,
+              left: _thumbLeft!,
+              top: 0,
+              width: _thumbWidth!,
               height: itemHeight,
-              compact: compact,
-              onTap: () => onChanged(items[i]),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: t.bg000,
+                  borderRadius: BorderRadius.circular(thumbRadius),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.07),
+                      blurRadius: 6,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ],
+                ),
+              ),
             ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < widget.items.length; i++)
+                _SegmentButton(
+                  key: _itemKeys[i],
+                  label: widget.labelBuilder(widget.items[i]),
+                  icon: widget.iconBuilder?.call(widget.items[i]),
+                  active: i == activeIndex,
+                  showFallbackBg: _thumbLeft == null && i == activeIndex,
+                  height: itemHeight,
+                  compact: widget.compact,
+                  onTap: () => widget.onChanged(widget.items[i]),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -107,8 +179,10 @@ class SlidingPillSegmented<T> extends StatelessWidget {
 
 class _SegmentButton extends StatefulWidget {
   const _SegmentButton({
+    super.key,
     required this.label,
     required this.active,
+    required this.showFallbackBg,
     required this.height,
     required this.compact,
     required this.onTap,
@@ -118,6 +192,7 @@ class _SegmentButton extends StatefulWidget {
   final String label;
   final IconData? icon;
   final bool active;
+  final bool showFallbackBg;
   final double height;
   final bool compact;
   final VoidCallback onTap;
@@ -132,7 +207,6 @@ class _SegmentButtonState extends State<_SegmentButton> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -142,24 +216,15 @@ class _SegmentButtonState extends State<_SegmentButton> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: ClaudeMotion.fast,
           curve: ClaudeMotion.springOut,
           height: widget.height,
           padding: EdgeInsets.symmetric(horizontal: widget.compact ? 9.5 : 12),
           decoration: BoxDecoration(
-            color: widget.active
+            color: widget.showFallbackBg
                 ? t.bg000
-                : (_hovered ? t.bg000.withValues(alpha: 0.35) : Colors.transparent),
+                : (!widget.active && _hovered ? t.bg000.withValues(alpha: 0.32) : Colors.transparent),
             borderRadius: BorderRadius.circular(widget.compact ? 7 : 8),
-            boxShadow: widget.active
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
-                      blurRadius: 6,
-                      offset: const Offset(0, 1.5),
-                    ),
-                  ]
-                : null,
           ),
           alignment: Alignment.center,
           child: Row(
@@ -177,7 +242,7 @@ class _SegmentButtonState extends State<_SegmentButton> {
                 duration: ClaudeMotion.fast,
                 style: AppTheme.sansStyle(
                   size: widget.compact ? 11.8 : 12.5,
-                  wght: widget.active ? 540 : 440,
+                  wght: widget.active ? 560 : 440,
                   color: widget.active ? t.ink : (_hovered ? t.inkSecondary : t.inkMuted),
                 ),
                 child: Text(widget.label),
@@ -190,7 +255,7 @@ class _SegmentButtonState extends State<_SegmentButton> {
   }
 }
 
-/// Tactile surface card with subtle hover lift, border brightening, and press physics.
+/// Tactile surface card with crisp hover border highlight and instant press physics.
 class HoverLiftCard extends StatefulWidget {
   const HoverLiftCard({
     super.key,
@@ -238,9 +303,9 @@ class _HoverLiftCardState extends State<HoverLiftCard> {
           duration: ClaudeMotion.micro,
           curve: ClaudeMotion.springOut,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: ClaudeMotion.fast,
             curve: ClaudeMotion.springOut,
-            transform: Matrix4.translationValues(0, (_hovered && interactive) ? -1.5 : 0, 0),
+            transform: Matrix4.translationValues(0, (_hovered && interactive) ? -1.0 : 0, 0),
             padding: widget.padding,
             decoration: BoxDecoration(
               color: t.card,
@@ -254,11 +319,11 @@ class _HoverLiftCardState extends State<HoverLiftCard> {
                 BoxShadow(
                   color: Colors.black.withValues(
                     alpha: isDark
-                        ? (_hovered ? 0.28 : 0.14)
-                        : (_hovered ? 0.06 : 0.025),
+                        ? (_hovered ? 0.24 : 0.12)
+                        : (_hovered ? 0.055 : 0.025),
                   ),
-                  blurRadius: _hovered ? 18 : 10,
-                  offset: Offset(0, _hovered ? 5 : 2),
+                  blurRadius: _hovered ? 14 : 8,
+                  offset: Offset(0, _hovered ? 4 : 2),
                 ),
               ],
             ),
