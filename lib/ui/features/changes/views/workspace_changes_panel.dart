@@ -431,6 +431,20 @@ class _CheckpointsList extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (cp.reverted) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: t.danger.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          'REVERTED',
+                          style: AppTheme.monoStyle(size: 10, wght: 650, color: t.danger),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     Text(
                       cp.timestampLabel,
                       style: AppTheme.sansStyle(size: 11.5, color: t.inkFaint),

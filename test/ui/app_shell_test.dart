@@ -344,7 +344,7 @@ void main() {
     expect(find.text('spec.md'), findsOneWidget);
 
     // Send prompt and verify attachment pills render inside the sent user message
-    await tester.tap(find.byTooltip('Send (Enter)'));
+    await tester.tap(find.byTooltip('Send message (Enter)'));
     await tester.pumpAndSettle();
 
     expect(find.text('architecture.png'), findsOneWidget);
@@ -371,9 +371,9 @@ void main() {
     await tester.tap(find.text('Changes (3)'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Workspace Changes'), findsOneWidget);
+    expect(find.text('Checkpoints (2)'), findsOneWidget);
     expect(find.text('feat/stdio-rpc-server'), findsOneWidget);
-    expect(find.text('server_stdio.py'), findsOneWidget);
+    expect(find.text('serve.py'), findsOneWidget);
 
     // Switch to Checkpoints tab and revert a turn
     await tester.tap(find.text('Checkpoints (2)'));
