@@ -187,36 +187,38 @@ class WorkspaceSidebar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Top bar aligned beside macOS traffic lights
-              SizedBox(
-                height: 46,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 78, right: 10),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => platform.setSection(NavSection.chat),
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Text(
-                            'Apsara',
-                            style: AppTheme.serifStyle(
-                              size: 18.5,
-                              wght: 500,
-                              opsz: 22,
-                              color: t.ink,
-                              letterSpacing: -0.3,
-                              height: 1.15,
+              WindowDragArea(
+                child: SizedBox(
+                  height: 46,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 78, right: 10),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => platform.setSection(NavSection.chat),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Text(
+                              'Apsara',
+                              style: AppTheme.serifStyle(
+                                size: 18.5,
+                                wght: 500,
+                                opsz: 22,
+                                color: t.ink,
+                                letterSpacing: -0.3,
+                                height: 1.15,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const Spacer(),
-                      ChromeIconButton(
-                        icon: Icons.view_sidebar_outlined,
-                        tooltip: 'Close sidebar (⌘B)',
-                        onPressed: onCollapse,
-                      ),
-                    ],
+                        const Spacer(),
+                        ChromeIconButton(
+                          icon: Icons.view_sidebar_outlined,
+                          tooltip: 'Close sidebar (⌘B)',
+                          onPressed: onCollapse,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

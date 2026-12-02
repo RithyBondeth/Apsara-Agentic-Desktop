@@ -57,14 +57,16 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Top navigation bar with Back button
-        SizedBox(
-          height: 50,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Row(
-              children: [
-                _BackPillButton(onTap: widget.platform.closeSettings),
-              ],
+        WindowDragArea(
+          child: SizedBox(
+            height: 46,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  _BackPillButton(onTap: widget.platform.closeSettings),
+                ],
+              ),
             ),
           ),
         ),
@@ -542,29 +544,102 @@ class WorkspaceSession {
                 const SizedBox(height: 22),
                 Divider(color: t.border, height: 1),
                 const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final wide = c.maxWidth >= 520;
+                    final label = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Font style', style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink)),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Applied across the entire workspace, sidebar, headers, and conversations.',
+                          style: AppTheme.sansStyle(size: 12.5, wght: 415, color: t.inkMuted),
+                        ),
+                      ],
+                    );
+                    final picker = SlidingPillSegmented<AppFontStyle>(
+                      items: AppFontStyle.values,
+                      selected: preferences.fontStyle,
+                      compact: true,
+                      labelBuilder: (f) => f.label,
+                      onChanged: preferences.setFontStyle,
+                    );
+                    if (wide) {
+                      return Row(
                         children: [
-                          Text('Chat font', style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink)),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Choose editorial serif prose (Claude classic) or clean humanist sans.',
-                            style: AppTheme.sansStyle(size: 12.5, wght: 415, color: t.inkMuted),
-                          ),
+                          Expanded(child: label),
+                          const SizedBox(width: 12),
+                          picker,
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    SlidingPillSegmented<bool>(
-                      items: const [true, false],
-                      selected: preferences.chatFontSerif,
-                      labelBuilder: (serif) => serif ? 'Default (Serif)' : 'System (Sans)',
-                      onChanged: preferences.setChatFontSerif,
-                    ),
-                  ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [label, const SizedBox(height: 12), picker],
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
+                Divider(color: t.border, height: 1),
+                const SizedBox(height: 18),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final wide = c.maxWidth >= 520;
+                    final label = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Interface text size (${(preferences.uiScale * 100).round()}%)',
+                          style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Scale typography compactly or comfortably across the whole desktop app.',
+                          style: AppTheme.sansStyle(size: 12.5, wght: 415, color: t.inkMuted),
+                        ),
+                      ],
+                    );
+                    final presets = Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final (text, scale) in const [
+                          ('85%', 0.85),
+                          ('90%', 0.90),
+                          ('100%', 1.00),
+                          ('108%', 1.08),
+                        ])
+                          _ScalePresetChip(
+                            label: text,
+                            selected: (preferences.uiScale - scale).abs() < 0.015,
+                            onTap: () => preferences.setUiScale(scale),
+                          ),
+                      ],
+                    );
+                    if (wide) {
+                      return Row(
+                        children: [
+                          Expanded(child: label),
+                          const SizedBox(width: 12),
+                          presets,
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [label, const SizedBox(height: 12), presets],
+                    );
+                  },
+                ),
+                const SizedBox(height: 6),
+                Slider(
+                  min: 0.80,
+                  max: 1.15,
+                  divisions: 14,
+                  activeColor: t.accent,
+                  value: preferences.uiScale,
+                  onChanged: preferences.setUiScale,
                 ),
               ],
             ),
@@ -618,11 +693,11 @@ class WorkspaceSession {
                     ),
                     Expanded(
                       child: Slider(
-                        min: 11.0,
+                        min: 10.0,
                         max: 16.0,
-                        divisions: 10,
+                        divisions: 12,
                         activeColor: t.accent,
-                        value: preferences.codeFontSize,
+                        value: preferences.codeFontSize.clamp(10.0, 16.0),
                         onChanged: preferences.setCodeFontSize,
                       ),
                     ),
@@ -1100,6 +1175,48 @@ class _ShortcutsTab extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _ScalePresetChip extends StatelessWidget {
+  const _ScalePresetChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: AnimatedContainer(
+          duration: ClaudeMotion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? t.accent.withValues(alpha: 0.14) : t.subtle,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? t.accent.withValues(alpha: 0.45) : t.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AppTheme.monoStyle(
+              size: 11.5,
+              wght: selected ? 600 : 460,
+              color: selected ? t.accent : t.inkSecondary,
+            ),
+          ),
+        ),
       ),
     );
   }

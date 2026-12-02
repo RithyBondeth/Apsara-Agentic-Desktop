@@ -50,65 +50,75 @@ class WorkspaceChangesPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Header bar
-              Container(
-                height: 50,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: t.sidebar.withValues(alpha: 0.6),
-                  border: Border(bottom: BorderSide(color: t.border)),
-                ),
-                child: Row(
-                  children: [
-                    SlidingPillSegmented<ChangesInspectorTab>(
-                      items: ChangesInspectorTab.values,
-                      selected: changesVm.tab,
-                      compact: true,
-                      labelBuilder: (tab) => switch (tab) {
-                        ChangesInspectorTab.changes => 'Changes (${changesVm.changes.length})',
-                        ChangesInspectorTab.checkpoints => 'Checkpoints (${changesVm.checkpoints.length})',
-                      },
-                      onChanged: changesVm.setTab,
+              LayoutBuilder(
+                builder: (context, headerConstraints) {
+                  final showBranchInHeader = headerConstraints.maxWidth >= 460 && changesVm.branch != null;
+                  return Container(
+                    height: 50,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: t.sidebar.withValues(alpha: 0.6),
+                      border: Border(bottom: BorderSide(color: t.border)),
                     ),
-                    const Spacer(),
-                    if (changesVm.branch != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: t.subtle,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.account_tree_outlined, size: 12, color: t.inkMuted),
-                            const SizedBox(width: 5),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 110),
-                              child: Text(
-                                changesVm.branch!,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.monoStyle(size: 11, wght: 500, color: t.inkSecondary),
-                              ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SlidingPillSegmented<ChangesInspectorTab>(
+                              items: ChangesInspectorTab.values,
+                              selected: changesVm.tab,
+                              compact: true,
+                              labelBuilder: (tab) => switch (tab) {
+                                ChangesInspectorTab.changes => 'Changes (${changesVm.changes.length})',
+                                ChangesInspectorTab.checkpoints => 'Checkpoints (${changesVm.checkpoints.length})',
+                              },
+                              onChanged: changesVm.setTab,
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    ChromeIconButton(
-                      icon: Icons.refresh_rounded,
-                      size: 16,
-                      tooltip: 'Refresh git status',
-                      onPressed: () => changesVm.refresh(workspacePath),
+                        const SizedBox(width: 6),
+                        if (showBranchInHeader) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: t.subtle,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.account_tree_outlined, size: 12, color: t.inkMuted),
+                                const SizedBox(width: 5),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 100),
+                                  child: Text(
+                                    changesVm.branch!,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.monoStyle(size: 11, wght: 500, color: t.inkSecondary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        ChromeIconButton(
+                          icon: Icons.refresh_rounded,
+                          size: 16,
+                          tooltip: 'Refresh git status',
+                          onPressed: () => changesVm.refresh(workspacePath),
+                        ),
+                        ChromeIconButton(
+                          icon: Icons.close_rounded,
+                          size: 17,
+                          tooltip: 'Close changes pane',
+                          onPressed: () => changesVm.togglePane(open: false),
+                        ),
+                      ],
                     ),
-                    ChromeIconButton(
-                      icon: Icons.close_rounded,
-                      size: 17,
-                      tooltip: 'Close changes pane',
-                      onPressed: () => changesVm.togglePane(open: false),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               // Body
               Expanded(
@@ -118,14 +128,33 @@ class WorkspaceChangesPanel extends StatelessWidget {
                       ? _CheckpointsList(
                           key: const ValueKey('checkpoints'),
                           checkpoints: changesVm.checkpoints,
-                          onUndo: changesVm.undoTurnCheckpoint,
+                          onUndo: (turnId) {
+                            final before = changesVm.checkpoints
+                                .where((c) => c.turnId == turnId)
+                                .firstOrNull
+                                ?.reverted ??
+                                false;
+                            changesVm.undoTurnCheckpoint(turnId);
+                            ApsaraToast.show(
+                              context,
+                              before ? 'Restored checkpoint $turnId' : 'Reverted checkpoint $turnId',
+                              icon: Icons.history_rounded,
+                            );
+                          },
                         )
                       : _WorkingTreeDiffBody(
                           key: const ValueKey('changes'),
                           changes: changesVm.changes,
                           selected: selected,
                           onSelect: changesVm.selectFile,
-                          onDiscard: changesVm.discardFileChange,
+                          onDiscard: (path) {
+                            changesVm.discardFileChange(path);
+                            ApsaraToast.show(
+                              context,
+                              'Discarded changes in ${p.basename(path)}',
+                              icon: Icons.undo_rounded,
+                            );
+                          },
                           onReviewInChat: selected == null
                               ? null
                               : () => chat.send(

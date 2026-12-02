@@ -74,6 +74,12 @@ flutter:
     - family: ClaudeSans
       fonts:
         - asset: assets/fonts/Inter-Variable.ttf
+    - family: Ubuntu
+      fonts:
+        - asset: assets/fonts/Ubuntu-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Ubuntu-Bold.ttf
+          weight: 700
     - family: ClaudeMono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Variable.ttf

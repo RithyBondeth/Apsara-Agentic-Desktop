@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../../../data/services/native_file_drop_service.dart';
 import '../../../../data/services/workspace_indexer_service.dart';
 import '../../../../domain/models/engine_info.dart';
+import '../../../../domain/models/platform_models.dart';
 import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/makor_widgets.dart';
@@ -40,6 +41,9 @@ class Composer extends StatefulWidget {
     required this.onSend,
     required this.onStop,
     this.onSendWithAttachments,
+    this.skills = const [],
+    this.lastUserPrompt,
+    this.focusTick = 0,
     this.placeholder = 'How can I help you today?',
     this.minLines = 1,
   });
@@ -52,6 +56,9 @@ class Composer extends StatefulWidget {
   final bool extendedThinking;
   final ResponseStyle responseStyle;
   final List<LocalToolConnector> connectors;
+  final List<SkillEntry> skills;
+  final String? lastUserPrompt;
+  final int focusTick;
   final VoidCallback onToggleThinking;
   final ValueChanged<ResponseStyle> onSelectStyle;
   final ValueChanged<String> onToggleConnector;
@@ -75,6 +82,10 @@ class _ComposerState extends State<Composer> {
   List<String> _mentionMatches = const [];
   int? _mentionStartOffset;
   int _selectedMentionIndex = 0;
+
+  List<SkillEntry> _slashMatches = const [];
+  int? _slashStartOffset;
+  int _selectedSlashIndex = 0;
 
   bool _focused = false;
   bool _hovered = false;
@@ -105,6 +116,9 @@ class _ComposerState extends State<Composer> {
     if (oldWidget.workspacePath != widget.workspacePath) {
       unawaited(_refreshFileIndex());
     }
+    if (oldWidget.focusTick != widget.focusTick) {
+      _focus.requestFocus();
+    }
   }
 
   @override
@@ -124,13 +138,22 @@ class _ComposerState extends State<Composer> {
 
   void _onFilesDropped(List<PromptAttachment> incoming) {
     if (!mounted || !widget.enabled) return;
+    var added = 0;
     setState(() {
       for (final item in incoming) {
         if (!_attachments.any((existing) => existing.path == item.path)) {
           _attachments.add(item);
+          added++;
         }
       }
     });
+    if (added > 0) {
+      ApsaraToast.show(
+        context,
+        added == 1 ? 'Attached ${incoming.first.name}' : 'Attached $added files',
+        icon: Icons.attach_file_rounded,
+      );
+    }
     _focus.requestFocus();
   }
 
@@ -154,36 +177,70 @@ class _ComposerState extends State<Composer> {
     final selection = _controller.selection;
     final cursor = selection.isValid ? selection.baseOffset : text.length;
 
-    final token = _detectActiveAtMention(text, cursor);
-    if (token == null) {
-      if (_mentionMatches.isNotEmpty || _mentionStartOffset != null) {
-        setState(() {
-          _mentionMatches = const [];
-          _mentionStartOffset = null;
-          _selectedMentionIndex = 0;
-        });
-      } else {
-        setState(() {});
-      }
+    final atToken = _detectActivePrefixToken(text, cursor, '@');
+    if (atToken != null) {
+      final matches = WorkspaceIndexerService.searchFiles(_indexedFiles, atToken.$2, limit: 7);
+      setState(() {
+        _mentionStartOffset = atToken.$1;
+        _mentionMatches = matches;
+        _selectedMentionIndex = 0;
+        _slashMatches = const [];
+        _slashStartOffset = null;
+        _selectedSlashIndex = 0;
+      });
       return;
     }
 
-    final matches = WorkspaceIndexerService.searchFiles(_indexedFiles, token.$2, limit: 7);
-    setState(() {
-      _mentionStartOffset = token.$1;
-      _mentionMatches = matches;
-      _selectedMentionIndex = 0;
-    });
+    final slashToken = _detectActivePrefixToken(text, cursor, '/');
+    if (slashToken != null && widget.skills.isNotEmpty) {
+      final q = slashToken.$2.toLowerCase();
+      final matches = widget.skills
+          .where(
+            (s) =>
+                s.enabled &&
+                (q.isEmpty ||
+                    s.slashCommand.toLowerCase().contains(q) ||
+                    s.name.toLowerCase().contains(q) ||
+                    s.description.toLowerCase().contains(q)),
+          )
+          .take(6)
+          .toList();
+      setState(() {
+        _slashStartOffset = slashToken.$1;
+        _slashMatches = matches;
+        _selectedSlashIndex = 0;
+        _mentionMatches = const [];
+        _mentionStartOffset = null;
+        _selectedMentionIndex = 0;
+      });
+      return;
+    }
+
+    if (_mentionMatches.isNotEmpty ||
+        _mentionStartOffset != null ||
+        _slashMatches.isNotEmpty ||
+        _slashStartOffset != null) {
+      setState(() {
+        _mentionMatches = const [];
+        _mentionStartOffset = null;
+        _selectedMentionIndex = 0;
+        _slashMatches = const [];
+        _slashStartOffset = null;
+        _selectedSlashIndex = 0;
+      });
+    } else {
+      setState(() {});
+    }
   }
 
-  /// Returns `(atIndex, queryAfterAt)` when cursor is inside an `@file` token.
-  static (int, String)? _detectActiveAtMention(String text, int cursor) {
+  /// Returns `(triggerIndex, queryAfterTrigger)` when cursor is inside an `@file` or `/skill` token.
+  static (int, String)? _detectActivePrefixToken(String text, int cursor, String trigger) {
     if (cursor <= 0 || cursor > text.length) return null;
     var i = cursor - 1;
     while (i >= 0) {
       final ch = text[i];
       if (ch == ' ' || ch == '\n' || ch == '\t') return null;
-      if (ch == '@') {
+      if (ch == trigger) {
         final validBoundary = i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n' || text[i - 1] == '(';
         if (!validBoundary) return null;
         return (i, text.substring(i + 1, cursor));
@@ -191,6 +248,27 @@ class _ComposerState extends State<Composer> {
       i--;
     }
     return null;
+  }
+
+  void _applySlashSkill(SkillEntry skill) {
+    final start = _slashStartOffset;
+    if (start == null) return;
+    final text = _controller.text;
+    final cursor = _controller.selection.isValid ? _controller.selection.baseOffset : text.length;
+    final insertion = '${skill.slashCommand} ';
+    final updated = text.replaceRange(start, cursor.clamp(start, text.length), insertion);
+    final newCursor = start + insertion.length;
+
+    _controller.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: newCursor),
+    );
+    setState(() {
+      _slashMatches = const [];
+      _slashStartOffset = null;
+      _selectedSlashIndex = 0;
+    });
+    _focus.requestFocus();
   }
 
   void _applyMention(String filePath) {
@@ -245,6 +323,45 @@ class _ComposerState extends State<Composer> {
       }
     }
 
+    // 1b. Intercept keys when `/slash` skill popup is open
+    if (_slashMatches.isNotEmpty) {
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        setState(() => _selectedSlashIndex = (_selectedSlashIndex + 1) % _slashMatches.length);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        setState(() {
+          _selectedSlashIndex =
+              (_selectedSlashIndex - 1 + _slashMatches.length) % _slashMatches.length;
+        });
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
+        _applySlashSkill(_slashMatches[_selectedSlashIndex]);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() {
+          _slashMatches = const [];
+          _slashStartOffset = null;
+        });
+        return KeyEventResult.handled;
+      }
+    }
+
+    // 1c. Up arrow in an empty composer recalls the last user prompt
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _controller.text.isEmpty &&
+        widget.lastUserPrompt != null &&
+        widget.lastUserPrompt!.isNotEmpty) {
+      final recalled = widget.lastUserPrompt!;
+      _controller.value = TextEditingValue(
+        text: recalled,
+        selection: TextSelection.collapsed(offset: recalled.length),
+      );
+      return KeyEventResult.handled;
+    }
+
     // 2. Enter submits (Shift+Enter inserts newline)
     if (event.logicalKey == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
       _submit();
@@ -265,6 +382,8 @@ class _ComposerState extends State<Composer> {
       _attachments.clear();
       _mentionMatches = const [];
       _mentionStartOffset = null;
+      _slashMatches = const [];
+      _slashStartOffset = null;
     });
 
     if (widget.onSendWithAttachments != null) {
@@ -278,6 +397,17 @@ class _ComposerState extends State<Composer> {
   void _triggerAtButton() {
     final text = _controller.text;
     final prefix = text.isEmpty || text.endsWith(' ') || text.endsWith('\n') ? '@' : ' @';
+    final updated = '$text$prefix';
+    _controller.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: updated.length),
+    );
+    _focus.requestFocus();
+  }
+
+  void _triggerSlashButton() {
+    final text = _controller.text;
+    final prefix = text.isEmpty || text.endsWith(' ') || text.endsWith('\n') ? '/' : ' /';
     final updated = '$text$prefix';
     _controller.value = TextEditingValue(
       text: updated,
@@ -307,6 +437,17 @@ class _ComposerState extends State<Composer> {
               matches: _mentionMatches,
               selectedIndex: _selectedMentionIndex,
               onSelect: _applyMention,
+            ),
+          ),
+        // Floating `/slash` skills popover
+        if (_slashMatches.isNotEmpty)
+          FadeSlideIn(
+            duration: ClaudeMotion.fast,
+            offsetY: 6,
+            child: _SlashSkillPopupCard(
+              matches: _slashMatches,
+              selectedIndex: _selectedSlashIndex,
+              onSelect: _applySlashSkill,
             ),
           ),
         MouseRegion(
@@ -424,6 +565,14 @@ class _ComposerState extends State<Composer> {
                                 tooltip: 'Mention workspace file (@file)',
                                 onTap: widget.running ? null : _triggerAtButton,
                               ),
+                              if (widget.skills.any((s) => s.enabled)) ...[
+                                const SizedBox(width: 5),
+                                _SmallComposerActionButton(
+                                  icon: Icons.bolt_rounded,
+                                  tooltip: 'Insert slash skill (/command)',
+                                  onTap: widget.running ? null : _triggerSlashButton,
+                                ),
+                              ],
                               const SizedBox(width: 5),
                               _ToolsConnectorButton(
                                 connectors: widget.connectors,
@@ -564,17 +713,244 @@ class _AtMentionPopupCard extends StatelessWidget {
   }
 }
 
-class _AttachmentChip extends StatelessWidget {
+class _SlashSkillPopupCard extends StatelessWidget {
+  const _SlashSkillPopupCard({
+    required this.matches,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<SkillEntry> matches;
+  final int selectedIndex;
+  final ValueChanged<SkillEntry> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.borderStrong),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.09),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
+            child: Row(
+              children: [
+                Text(
+                  'Slash skills',
+                  style: AppTheme.sansStyle(size: 11, wght: 560, color: t.inkFaint),
+                ),
+                const Spacer(),
+                Text(
+                  '↑↓ navigate · ↵ insert',
+                  style: AppTheme.sansStyle(size: 10.5, wght: 440, color: t.inkFaint),
+                ),
+              ],
+            ),
+          ),
+          for (var i = 0; i < matches.length; i++)
+            InkWell(
+              onTap: () => onSelect(matches[i]),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                color: i == selectedIndex ? t.subtle : Colors.transparent,
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: i == selectedIndex
+                            ? t.accent.withValues(alpha: 0.14)
+                            : t.subtle.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        matches[i].slashCommand,
+                        style: AppTheme.monoStyle(
+                          size: 12,
+                          wght: 580,
+                          color: i == selectedIndex ? t.accent : t.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            matches[i].name,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.sansStyle(size: 12.5, wght: 540, color: t.ink),
+                          ),
+                          Text(
+                            matches[i].description,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.sansStyle(size: 11, wght: 410, color: t.inkMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentChip extends StatefulWidget {
   const _AttachmentChip({required this.attachment, required this.onRemove});
 
   final PromptAttachment attachment;
   final VoidCallback onRemove;
 
   @override
+  State<_AttachmentChip> createState() => _AttachmentChipState();
+}
+
+class _AttachmentChipState extends State<_AttachmentChip> {
+  bool _hovered = false;
+
+  void _openLightbox(BuildContext context, File file) {
+    final t = context.tokens;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          backgroundColor: t.card,
+          insetPadding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820, maxHeight: 620),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.image_outlined, size: 16, color: t.accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${widget.attachment.name} · ${widget.attachment.sizeLabel}',
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.sansStyle(size: 13, wght: 540, color: t.ink),
+                        ),
+                      ),
+                      ChromeIconButton(
+                        icon: Icons.close_rounded,
+                        size: 17,
+                        tooltip: 'Close preview',
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: t.border),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.file(file, fit: BoxFit.contain),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final attachment = widget.attachment;
     final file = File(attachment.path);
     final canRenderThumb = attachment.isImage && file.existsSync();
+
+    if (canRenderThumb) {
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Tooltip(
+          message: '${attachment.name} (${attachment.sizeLabel}) · Click to preview',
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              GestureDetector(
+                onTap: () => _openLightbox(context, file),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: AnimatedContainer(
+                    duration: ClaudeMotion.fast,
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: _hovered ? t.accent : t.borderStrong,
+                        width: _hovered ? 1.4 : 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: _hovered ? 0.12 : 0.05),
+                          blurRadius: _hovered ? 10 : 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Image.file(file, fit: BoxFit.cover),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: -6,
+                right: -6,
+                child: GestureDetector(
+                  onTap: widget.onRemove,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: Container(
+                      width: 19,
+                      height: 19,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1F1E1C),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: t.card, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.close_rounded, size: 11.5, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
@@ -586,17 +962,11 @@ class _AttachmentChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (canRenderThumb)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(5),
-              child: Image.file(file, width: 22, height: 22, fit: BoxFit.cover),
-            )
-          else
-            Icon(
-              attachment.isImage ? Icons.image_outlined : Icons.description_outlined,
-              size: 15,
-              color: t.accent,
-            ),
+          Icon(
+            attachment.isImage ? Icons.image_outlined : Icons.description_outlined,
+            size: 15,
+            color: t.accent,
+          ),
           const SizedBox(width: 7),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 160),
@@ -613,7 +983,7 @@ class _AttachmentChip extends StatelessWidget {
           ),
           const SizedBox(width: 5),
           GestureDetector(
-            onTap: onRemove,
+            onTap: widget.onRemove,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Icon(Icons.close_rounded, size: 14, color: t.inkMuted),

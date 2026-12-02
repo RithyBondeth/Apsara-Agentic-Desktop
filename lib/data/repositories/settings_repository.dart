@@ -9,6 +9,8 @@ class SettingsRepository {
   static const _engineKey = 'engine.executable';
   static const _themeModeKey = 'appearance.themeMode';
   static const _chatSerifKey = 'appearance.chatSerif';
+  static const _fontStyleKey = 'appearance.fontStyle';
+  static const _uiScaleKey = 'appearance.uiScale';
   static const _codeThemeKey = 'code.themeId';
   static const _codeFontSizeKey = 'code.fontSize';
   static const _codeLineNumbersKey = 'code.lineNumbers';
@@ -55,6 +57,12 @@ class SettingsRepository {
 
   Future<bool?> chatSerif() => _prefs.getBool(_chatSerifKey);
   Future<void> setChatSerif(bool value) => _prefs.setBool(_chatSerifKey, value);
+
+  Future<String?> fontStyle() => _prefs.getString(_fontStyleKey);
+  Future<void> setFontStyle(String style) => _prefs.setString(_fontStyleKey, style);
+
+  Future<double?> uiScale() => _prefs.getDouble(_uiScaleKey);
+  Future<void> setUiScale(double scale) => _prefs.setDouble(_uiScaleKey, scale);
 
   Future<String?> codeTheme() => _prefs.getString(_codeThemeKey);
   Future<void> setCodeTheme(String id) => _prefs.setString(_codeThemeKey, id);

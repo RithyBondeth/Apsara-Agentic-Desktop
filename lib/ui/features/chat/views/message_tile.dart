@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:provider/provider.dart';
@@ -18,20 +21,25 @@ class MessageTile extends StatelessWidget {
     required this.activeArtifactId,
     required this.onOpenArtifact,
     this.onRetry,
+    this.onEditUserMessage,
   });
 
   final ChatMessage message;
   final String? activeArtifactId;
   final ValueChanged<ArtifactItem> onOpenArtifact;
   final VoidCallback? onRetry;
+  final ValueChanged<String>? onEditUserMessage;
 
   @override
   Widget build(BuildContext context) {
     return FadeSlideIn(
-      duration: const Duration(milliseconds: 300),
-      offsetY: 8,
+      duration: ClaudeMotion.fast,
+      offsetY: 4,
       child: message.role == MessageRole.user
-          ? _ClaudeUserMessage(message)
+          ? _ClaudeUserMessage(
+              message,
+              onEdit: onEditUserMessage,
+            )
           : _ClaudeAssistantTurn(
               message: message,
               activeArtifactId: activeArtifactId,
@@ -44,23 +52,181 @@ class MessageTile extends StatelessWidget {
 
 /// Authentic Claude Desktop user message:
 /// Soft `#F0EEE6` (`dark: #2F2E2A`) rounded card with the user's circular monogram avatar
-/// tucked inside the top-left of the pill + crisp variable sans text + hover Copy icon.
+/// tucked inside the top-left of the pill, styled `@file` / `/skill` tokens,
+/// inline Edit & Re-run, and hover Copy icon.
 class _ClaudeUserMessage extends StatefulWidget {
-  const _ClaudeUserMessage(this.message);
+  const _ClaudeUserMessage(this.message, {this.onEdit});
 
   final ChatMessage message;
+  final ValueChanged<String>? onEdit;
 
   @override
   State<_ClaudeUserMessage> createState() => _ClaudeUserMessageState();
 }
 
 class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
+  static final _tokenPattern = RegExp(r'(^|[\s(])(@[\w./\-]+|/[a-z][a-z0-9\-_]*)');
+
   bool _hovered = false;
+  bool _editing = false;
+  late final TextEditingController _editController = TextEditingController(text: widget.message.text);
+  late final FocusNode _editFocus = FocusNode(onKeyEvent: _handleEditKey);
+
+  @override
+  void didUpdateWidget(_ClaudeUserMessage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.text != widget.message.text && !_editing) {
+      _editController.text = widget.message.text;
+    }
+  }
+
+  @override
+  void dispose() {
+    _editController.dispose();
+    _editFocus.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleEditKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _cancelEdit();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
+      _commitEdit();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _startEdit() {
+    _editController.text = widget.message.text;
+    _editController.selection = TextSelection.collapsed(offset: _editController.text.length);
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editFocus.requestFocus();
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() => _editing = false);
+  }
+
+  void _commitEdit() {
+    final trimmed = _editController.text.trim();
+    if (trimmed.isEmpty) return;
+    setState(() => _editing = false);
+    widget.onEdit?.call(trimmed);
+  }
+
+  TextSpan _buildRichPrompt(String text, ApsaraTokens t) {
+    final baseStyle = AppTheme.sansStyle(size: 15, wght: 425, color: t.ink, height: 1.5);
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    for (final match in _tokenPattern.allMatches(text)) {
+      final prefix = match.group(1) ?? '';
+      final token = match.group(2) ?? '';
+      final tokenStart = match.start + prefix.length;
+      if (tokenStart > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, tokenStart), style: baseStyle));
+      }
+      final isSlash = token.startsWith('/');
+      spans.add(
+        TextSpan(
+          text: token,
+          style: AppTheme.monoStyle(
+            size: 13.4,
+            wght: 560,
+            color: isSlash ? t.accent : t.thinkingAccent,
+            height: 1.5,
+          ).copyWith(
+            backgroundColor: (isSlash ? t.accent : t.thinkingAccent).withValues(alpha: 0.11),
+          ),
+        ),
+      );
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor), style: baseStyle));
+    }
+    return TextSpan(children: spans, style: baseStyle);
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final prefs = context.watch<PreferencesViewModel>();
+
+    if (_editing) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 24),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          decoration: BoxDecoration(
+            color: t.bg000,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: t.borderFocus, width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _editController,
+                focusNode: _editFocus,
+                minLines: 1,
+                maxLines: 6,
+                style: AppTheme.sansStyle(size: 15, wght: 425, color: t.ink, height: 1.5),
+                decoration: const InputDecoration(
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    'Esc cancel · ↵ send',
+                    style: AppTheme.sansStyle(size: 11, wght: 430, color: t.inkFaint),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: _cancelEdit,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      minimumSize: Size.zero,
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    onPressed: _commitEdit,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      minimumSize: Size.zero,
+                    ),
+                    child: const Text('Save & Send'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -99,38 +265,47 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
                               spacing: 6,
                               runSpacing: 6,
                               children: [
-                                for (final att in widget.message.attachments)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                                    decoration: BoxDecoration(
-                                      color: t.card.withValues(alpha: 0.75),
+                                for (final att in widget.message.attachments) ...[
+                                  if (att.isImage && File(att.path).existsSync())
+                                    ClipRRect(
                                       borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: t.border),
+                                      child: Image.file(
+                                        File(att.path),
+                                        width: 44,
+                                        height: 44,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    )
+                                  else
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                                      decoration: BoxDecoration(
+                                        color: t.card.withValues(alpha: 0.75),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: t.border),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            att.isImage ? Icons.image_outlined : Icons.description_outlined,
+                                            size: 13.5,
+                                            color: t.accent,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            att.name,
+                                            style: AppTheme.sansStyle(size: 12, wght: 510, color: t.ink),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          att.isImage ? Icons.image_outlined : Icons.description_outlined,
-                                          size: 13.5,
-                                          color: t.accent,
-                                        ),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          att.name,
-                                          style: AppTheme.sansStyle(size: 12, wght: 510, color: t.ink),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 7),
                           ],
-                          SelectableText(
-                            widget.message.text,
-                            style: AppTheme.sansStyle(size: 15, wght: 425, color: t.ink, height: 1.5),
-                          ),
+                          SelectableText.rich(_buildRichPrompt(widget.message.text, t)),
                         ],
                       ),
                     ),
@@ -145,7 +320,21 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
                 ignoring: !_hovered,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8, top: 3),
-                  child: CopyIconButton(textToCopy: widget.message.text, size: 13.5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CopyIconButton(textToCopy: widget.message.text, size: 13.5),
+                      if (widget.onEdit != null) ...[
+                        const SizedBox(width: 2),
+                        ChromeIconButton(
+                          icon: Icons.edit_outlined,
+                          size: 14,
+                          tooltip: 'Edit prompt',
+                          onPressed: _startEdit,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
