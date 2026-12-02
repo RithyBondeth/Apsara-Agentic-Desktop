@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import 'data/repositories/engine_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/services/demo_seed_data.dart';
+import 'data/services/native_file_drop_service.dart';
 import 'main_config.dart';
 import 'ui/core/theme/app_theme.dart';
 import 'ui/features/browser/view_models/browser_view_model.dart';
+import 'ui/features/changes/view_models/workspace_changes_view_model.dart';
 import 'ui/features/chat/view_models/chat_view_model.dart';
 import 'ui/features/platform/view_models/platform_view_model.dart';
 import 'ui/features/settings/view_models/preferences_view_model.dart';
@@ -33,11 +35,17 @@ class ApsaraApp extends StatelessWidget {
         Provider.value(value: config),
         Provider.value(value: settings),
         Provider.value(value: engine),
+        ChangeNotifierProvider(create: (_) => NativeFileDropService()),
         ChangeNotifierProvider(
           create: (_) => PreferencesViewModel(settings: settings)
             ..load(defaultPersonalPrefs: seed ? DemoSeedData.defaultPersonalPreferences : null),
         ),
         ChangeNotifierProvider(create: (_) => BrowserViewModel()),
+        ChangeNotifierProvider(
+          create: (_) => WorkspaceChangesViewModel(
+            demoFallback: config.engineMode == EngineMode.mock,
+          )..refresh(seed ? DemoSeedData.cliWorkspace : null),
+        ),
         ChangeNotifierProvider(
           create: (_) {
             final vm = PlatformViewModel();

@@ -1,4 +1,5 @@
 import 'agent_event.dart';
+import 'workspace_changes.dart';
 
 enum MessageRole { user, assistant }
 
@@ -35,6 +36,7 @@ class ChatMessage {
     required this.id,
     required this.role,
     this.text = '',
+    this.attachments = const [],
     this.thinking = '',
     this.thinkingSeconds,
     this.tools = const [],
@@ -46,6 +48,7 @@ class ChatMessage {
   final String id;
   final MessageRole role;
   final String text;
+  final List<PromptAttachment> attachments;
   final String thinking;
   final int? thinkingSeconds;
   final List<ToolActivity> tools;
@@ -58,6 +61,7 @@ class ChatMessage {
 
   ChatMessage copyWith({
     String? text,
+    List<PromptAttachment>? attachments,
     String? thinking,
     int? thinkingSeconds,
     List<ToolActivity>? tools,
@@ -69,6 +73,7 @@ class ChatMessage {
         id: id,
         role: role,
         text: text ?? this.text,
+        attachments: attachments ?? this.attachments,
         thinking: thinking ?? this.thinking,
         thinkingSeconds: thinkingSeconds ?? this.thinkingSeconds,
         tools: tools ?? this.tools,
