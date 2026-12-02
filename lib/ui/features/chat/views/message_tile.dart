@@ -91,9 +91,47 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
                   Flexible(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 2.5),
-                      child: SelectableText(
-                        widget.message.text,
-                        style: AppTheme.sansStyle(size: 15, wght: 425, color: t.ink, height: 1.5),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (widget.message.attachments.isNotEmpty) ...[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final att in widget.message.attachments)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                                    decoration: BoxDecoration(
+                                      color: t.card.withValues(alpha: 0.75),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: t.border),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          att.isImage ? Icons.image_outlined : Icons.description_outlined,
+                                          size: 13.5,
+                                          color: t.accent,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          att.name,
+                                          style: AppTheme.sansStyle(size: 12, wght: 510, color: t.ink),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 7),
+                          ],
+                          SelectableText(
+                            widget.message.text,
+                            style: AppTheme.sansStyle(size: 15, wght: 425, color: t.ink, height: 1.5),
+                          ),
+                        ],
                       ),
                     ),
                   ),

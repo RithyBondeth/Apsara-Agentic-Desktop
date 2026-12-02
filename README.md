@@ -29,7 +29,9 @@ The desktop app contains **no LLM orchestration logic** of its own: it renders c
 ## Highlights
 
 - **Editorial Variable Typography:** Bundled OpenType variable fonts (`Source Serif 4`, `Inter`, `JetBrains Mono`, and `Noto Sans Khmer`) with continuous `wght` and optical-size `opsz` axes.
-- **3-Zone Spatial Shell:** Collapsible sidebar (`268px` ↔ `52px` icon rail), central `Chat | Plan | Agent` stage, and spring-animated right split-pane.
+- **3-Zone Spatial Shell & Native macOS Chrome:** Collapsible sidebar (`268px` ↔ `52px` icon rail), central `Chat | Plan | Agent` stage, drag-resizable right split-pane (`0.30` – `0.66`), native macOS `PlatformMenuBar`, and custom terracotta starburst `AppIcon`.
+- **`@file` Fuzzy Picker & Finder Drag-and-Drop:** Type `@` in the composer to fuzzy-search workspace files (`↑`/`↓`, `Enter`/`Tab`) or drag files and screenshots straight from macOS Finder (`NSDraggingDestination`) onto the window.
+- **Workspace Git Diff & Turn Checkpoints (`⌘⇧D`):** Inspect working-tree `git status` / `git diff` file changes alongside reversible per-turn agent checkpoints (`Undo turn` / `Restore turn`) in the split-pane.
 - **Split-Pane Artifacts & 6 Code Syntax Themes:** Inspect multi-file code, Markdown previews, and unified diffs with live syntax highlighting across *Claude Editorial*, *Catppuccin Mocha*, *Tokyo Night*, *GitHub Clean*, *Rosé Pine*, and *One Dark Pro*.
 - **Built-in Browser (`WKWebView`):** Preview `http://localhost:3000` dev servers, render live HTML/SVG artifacts, switch Desktop / Tablet / Mobile viewports, capture `console.error` events via an injected JS bridge, and send page context directly to Chat.
 - **Plugins, Skills & Custom MCP:** Discover and toggle MCP integrations, `/slash` skills, and custom local `stdio` MCP servers.
@@ -66,6 +68,7 @@ flutter run -d macos --dart-define=APSARA_ENGINE=process
 | `⌘ N` | Start a new chat |
 | `⌘ K` | Search chats & quick commands |
 | `⌘ B` / `⌘ .` | Collapse / expand sidebar |
+| `⌘ ⇧ D` | Toggle Workspace Git Diff & Turn Checkpoints split-pane |
 | `⌘ ⇧ B` | Toggle Split-Pane Built-in Browser beside Chat |
 | `⌘ ,` | Open Settings, Profile & Code Theme Studio |
 | `⌘ 1` – `⌘ 6` | Switch between Chat, Browser, Projects, Plugins, Automations, and Remote |

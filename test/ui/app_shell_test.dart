@@ -2,6 +2,8 @@ import 'package:apsara_desktop/app.dart';
 import 'package:apsara_desktop/data/repositories/engine_repository.dart';
 import 'package:apsara_desktop/data/repositories/settings_repository.dart';
 import 'package:apsara_desktop/data/services/mock_engine_transport.dart';
+import 'package:apsara_desktop/data/services/native_file_drop_service.dart';
+import 'package:apsara_desktop/data/services/workspace_indexer_service.dart';
 import 'package:apsara_desktop/domain/models/platform_models.dart';
 import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
@@ -289,5 +291,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Close browser pane'), findsOneWidget);
     expect(find.text('How can I help you today?'), findsOneWidget);
+  });
+
+  testWidgets('Composer supports @file fuzzy autocomplete and drag-and-drop file attachments',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ranked = WorkspaceIndexerService.searchFiles(
+      const [
+        'README.md',
+        'src/apsara_cli/engine/executor.py',
+        'src/apsara_cli/engine/runtime.py',
+      ],
+      'exec',
+    );
+    expect(ranked.first, 'src/apsara_cli/engine/executor.py');
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final wsVm = tester.element(find.byType(AppShell)).read<WorkspaceViewModel>();
+    await wsVm.open('/tmp/apsara-demo');
+    await tester.pumpAndSettle();
+
+    // Type '@exec' in Composer and verify @file autocomplete popup surfaces executor.py
+    final input = find.byType(TextField).first;
+    await tester.tap(input);
+    await tester.enterText(input, 'Please inspect @exec');
+    await tester.pumpAndSettle();
+
+    expect(find.text('executor.py'), findsOneWidget);
+    await tester.tap(find.text('executor.py'));
+    await tester.pumpAndSettle();
+
+    final tf = tester.widget<TextField>(input);
+    expect(tf.controller!.text, contains('@src/apsara_cli/engine/executor.py '));
+
+    // Simulate Finder drag-and-drop via NativeFileDropService
+    final dropService = tester.element(find.byType(AppShell)).read<NativeFileDropService>();
+    dropService.dispatchDroppedPaths(const ['/tmp/architecture.png', '/tmp/spec.md']);
+    await tester.pumpAndSettle();
+
+    expect(find.text('architecture.png'), findsOneWidget);
+    expect(find.text('spec.md'), findsOneWidget);
+
+    // Send prompt and verify attachment pills render inside the sent user message
+    await tester.tap(find.byTooltip('Send (Enter)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('architecture.png'), findsOneWidget);
+    expect(find.text('spec.md'), findsOneWidget);
+  });
+
+  testWidgets('Workspace Changes split-pane inspects unified Git diffs and reverts Turn Checkpoints',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // Open Workspace Changes & Checkpoints split-pane from top-bar pill
+    expect(find.text('Changes (3)'), findsOneWidget);
+    await tester.tap(find.text('Changes (3)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Workspace Changes'), findsOneWidget);
+    expect(find.text('feat/stdio-rpc-server'), findsOneWidget);
+    expect(find.text('server_stdio.py'), findsOneWidget);
+
+    // Switch to Checkpoints tab and revert a turn
+    await tester.tap(find.text('Checkpoints (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo turn'), findsNWidgets(2));
+
+    await tester.tap(find.text('Undo turn').first);
+    await tester.pumpAndSettle();
+    expect(find.text('REVERTED'), findsOneWidget);
+    expect(find.text('Restore turn'), findsOneWidget);
   });
 }

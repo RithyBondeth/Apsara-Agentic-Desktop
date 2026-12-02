@@ -1,18 +1,26 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
 
+import '../../../../data/services/native_file_drop_service.dart';
+import '../../../../data/services/workspace_indexer_service.dart';
 import '../../../../domain/models/engine_info.dart';
+import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/makor_widgets.dart';
 import '../view_models/chat_view_model.dart';
 
-/// Claude Desktop floating rounded composer card with:
-/// - Auto-growing prompt input
-/// - Project folder / attach button (`+` or `📁 folder`)
-/// - Search & Tools (MCP) popover toggle with active count badge
-/// - Extended Thinking toggle pill
-/// - Writing Style selector (`Normal`, `Concise`, `Explanatory`, `Formal`)
-/// - Model selector popover + terracotta Send / Stop button
+typedef PromptSubmitCallback = void Function(String text, List<PromptAttachment> attachments);
+
+/// Claude Desktop + Antigravity floating composer card with:
+/// - `@file` fuzzy workspace file autocomplete popup (`↑`/`↓`, `Enter`/`Tab`, click)
+/// - Native macOS Finder drag-and-drop + `📎` file/screenshot attachment tray
+/// - Project folder pill, MCP Tools popover, Extended Thinking toggle, Style & Model selectors
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
@@ -31,6 +39,7 @@ class Composer extends StatefulWidget {
     required this.onSelectModel,
     required this.onSend,
     required this.onStop,
+    this.onSendWithAttachments,
     this.placeholder = 'How can I help you today?',
     this.minLines = 1,
   });
@@ -49,6 +58,7 @@ class Composer extends StatefulWidget {
   final VoidCallback? onPickWorkspace;
   final ValueChanged<String>? onSelectModel;
   final ValueChanged<String> onSend;
+  final PromptSubmitCallback? onSendWithAttachments;
   final VoidCallback onStop;
   final String placeholder;
   final int minLines;
@@ -59,29 +69,220 @@ class Composer extends StatefulWidget {
 
 class _ComposerState extends State<Composer> {
   final _controller = TextEditingController();
-  final _focus = FocusNode();
+  late final FocusNode _focus = FocusNode(onKeyEvent: _handleKeyEvent);
+  final List<PromptAttachment> _attachments = [];
+  List<String> _indexedFiles = const [];
+  List<String> _mentionMatches = const [];
+  int? _mentionStartOffset;
+  int _selectedMentionIndex = 0;
+
   bool _focused = false;
   bool _hovered = false;
+  NativeFileDropService? _dropService;
 
   @override
   void initState() {
     super.initState();
-    _controller.addListener(() => setState(() {}));
+    _controller.addListener(_onTextChanged);
     _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+    unawaited(_refreshFileIndex());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final drop = context.read<NativeFileDropService?>();
+    if (drop != _dropService) {
+      _dropService?.removeDropHandler(_onFilesDropped);
+      _dropService = drop;
+      _dropService?.addDropHandler(_onFilesDropped);
+    }
+  }
+
+  @override
+  void didUpdateWidget(Composer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspacePath != widget.workspacePath) {
+      unawaited(_refreshFileIndex());
+    }
   }
 
   @override
   void dispose() {
+    _dropService?.removeDropHandler(_onFilesDropped);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
+  Future<void> _refreshFileIndex() async {
+    final files = await WorkspaceIndexerService.indexWorkspace(widget.workspacePath);
+    if (mounted) {
+      setState(() => _indexedFiles = files);
+    }
+  }
+
+  void _onFilesDropped(List<PromptAttachment> incoming) {
+    if (!mounted || !widget.enabled) return;
+    setState(() {
+      for (final item in incoming) {
+        if (!_attachments.any((existing) => existing.path == item.path)) {
+          _attachments.add(item);
+        }
+      }
+    });
+    _focus.requestFocus();
+  }
+
+  Future<void> _pickAttachments() async {
+    final files = await openFiles(confirmButtonText: 'Attach');
+    if (files.isEmpty || !mounted) return;
+    final items = <PromptAttachment>[];
+    for (final xf in files) {
+      int? size;
+      try {
+        final f = File(xf.path);
+        if (f.existsSync()) size = f.lengthSync();
+      } catch (_) {}
+      items.add(PromptAttachment(path: xf.path, byteSize: size));
+    }
+    _onFilesDropped(items);
+  }
+
+  void _onTextChanged() {
+    final text = _controller.text;
+    final selection = _controller.selection;
+    final cursor = selection.isValid ? selection.baseOffset : text.length;
+
+    final token = _detectActiveAtMention(text, cursor);
+    if (token == null) {
+      if (_mentionMatches.isNotEmpty || _mentionStartOffset != null) {
+        setState(() {
+          _mentionMatches = const [];
+          _mentionStartOffset = null;
+          _selectedMentionIndex = 0;
+        });
+      } else {
+        setState(() {});
+      }
+      return;
+    }
+
+    final matches = WorkspaceIndexerService.searchFiles(_indexedFiles, token.$2, limit: 7);
+    setState(() {
+      _mentionStartOffset = token.$1;
+      _mentionMatches = matches;
+      _selectedMentionIndex = 0;
+    });
+  }
+
+  /// Returns `(atIndex, queryAfterAt)` when cursor is inside an `@file` token.
+  static (int, String)? _detectActiveAtMention(String text, int cursor) {
+    if (cursor <= 0 || cursor > text.length) return null;
+    var i = cursor - 1;
+    while (i >= 0) {
+      final ch = text[i];
+      if (ch == ' ' || ch == '\n' || ch == '\t') return null;
+      if (ch == '@') {
+        final validBoundary = i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n' || text[i - 1] == '(';
+        if (!validBoundary) return null;
+        return (i, text.substring(i + 1, cursor));
+      }
+      i--;
+    }
+    return null;
+  }
+
+  void _applyMention(String filePath) {
+    final start = _mentionStartOffset;
+    if (start == null) return;
+    final text = _controller.text;
+    final cursor = _controller.selection.isValid ? _controller.selection.baseOffset : text.length;
+    final insertion = '@$filePath ';
+    final updated = text.replaceRange(start, cursor.clamp(start, text.length), insertion);
+    final newCursor = start + insertion.length;
+
+    _controller.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: newCursor),
+    );
+    setState(() {
+      _mentionMatches = const [];
+      _mentionStartOffset = null;
+      _selectedMentionIndex = 0;
+    });
+    _focus.requestFocus();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+
+    // 1. Intercept keys when `@file` autocomplete popup is open
+    if (_mentionMatches.isNotEmpty) {
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        setState(() => _selectedMentionIndex = (_selectedMentionIndex + 1) % _mentionMatches.length);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        setState(() {
+          _selectedMentionIndex =
+              (_selectedMentionIndex - 1 + _mentionMatches.length) % _mentionMatches.length;
+        });
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
+        _applyMention(_mentionMatches[_selectedMentionIndex]);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        setState(() {
+          _mentionMatches = const [];
+          _mentionStartOffset = null;
+        });
+        return KeyEventResult.handled;
+      }
+    }
+
+    // 2. Enter submits (Shift+Enter inserts newline)
+    if (event.logicalKey == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
+      _submit();
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
   void _submit() {
     final text = _controller.text;
-    if (!widget.enabled || widget.running || text.trim().isEmpty) return;
-    widget.onSend(text);
+    final hasContent = text.trim().isNotEmpty || _attachments.isNotEmpty;
+    if (!widget.enabled || widget.running || !hasContent) return;
+
+    final sentAttachments = List<PromptAttachment>.of(_attachments);
     _controller.clear();
+    setState(() {
+      _attachments.clear();
+      _mentionMatches = const [];
+      _mentionStartOffset = null;
+    });
+
+    if (widget.onSendWithAttachments != null) {
+      widget.onSendWithAttachments!(text, sentAttachments);
+    } else {
+      widget.onSend(text);
+    }
+    _focus.requestFocus();
+  }
+
+  void _triggerAtButton() {
+    final text = _controller.text;
+    final prefix = text.isEmpty || text.endsWith(' ') || text.endsWith('\n') ? '@' : ' @';
+    final updated = '$text$prefix';
+    _controller.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: updated.length),
+    );
     _focus.requestFocus();
   }
 
@@ -89,117 +290,386 @@ class _ComposerState extends State<Composer> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasText = _controller.text.trim().isNotEmpty;
-    final canSend = widget.enabled && !widget.running && hasText;
+    final dropHover = context.watch<NativeFileDropService?>()?.draggingOverWindow ?? false;
+    final hasContent = _controller.text.trim().isNotEmpty || _attachments.isNotEmpty;
+    final canSend = widget.enabled && !widget.running && hasContent;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: ClaudeMotion.medium,
-        curve: ClaudeMotion.springOut,
-        decoration: BoxDecoration(
-          color: t.bg000,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: _focused
-                ? t.borderFocus
-                : _hovered
-                    ? t.borderStrong
-                    : t.border,
-            width: 0.9,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(
-                alpha: isDark
-                    ? (_focused ? 0.36 : 0.22)
-                    : (_focused ? 0.075 : 0.04),
-              ),
-              blurRadius: _focused ? 28 : 18,
-              offset: Offset(0, _focused ? 6 : 3),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Floating `@file` fuzzy mention popover
+        if (_mentionMatches.isNotEmpty)
+          FadeSlideIn(
+            duration: ClaudeMotion.fast,
+            offsetY: 6,
+            child: _AtMentionPopupCard(
+              matches: _mentionMatches,
+              selectedIndex: _selectedMentionIndex,
+              onSelect: _applyMention,
             ),
-          ],
+          ),
+        MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: AnimatedContainer(
+            duration: ClaudeMotion.medium,
+            curve: ClaudeMotion.springOut,
+            decoration: BoxDecoration(
+              color: dropHover ? t.accent.withValues(alpha: 0.05) : t.bg000,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: dropHover
+                    ? t.accent
+                    : _focused
+                        ? t.borderFocus
+                        : _hovered
+                            ? t.borderStrong
+                            : t.border,
+                width: dropHover ? 1.6 : 0.9,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: isDark
+                        ? (_focused ? 0.36 : 0.22)
+                        : (_focused ? 0.075 : 0.04),
+                  ),
+                  blurRadius: _focused ? 28 : 18,
+                  offset: Offset(0, _focused ? 6 : 3),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (dropHover)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: t.accent.withValues(alpha: 0.11),
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.upload_file_rounded, size: 15, color: t.accent),
+                        const SizedBox(width: 7),
+                        Text(
+                          'Drop files or screenshots to attach to prompt',
+                          style: AppTheme.sansStyle(size: 12.5, wght: 540, color: t.accent),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_attachments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < _attachments.length; i++)
+                          _AttachmentChip(
+                            attachment: _attachments[i],
+                            onRemove: () => setState(() => _attachments.removeAt(i)),
+                          ),
+                      ],
+                    ),
+                  ),
+                TextField(
+                  controller: _controller,
+                  focusNode: _focus,
+                  enabled: widget.enabled,
+                  autofocus: true,
+                  minLines: widget.minLines,
+                  maxLines: 8,
+                  keyboardType: TextInputType.multiline,
+                  style: AppTheme.sansStyle(size: 15, wght: 420, color: t.ink, height: 1.5),
+                  decoration: InputDecoration(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.fromLTRB(18, 15, 18, 8),
+                    hintText: widget.placeholder,
+                    hintStyle: AppTheme.sansStyle(size: 15, wght: 405, color: t.inkFaint, height: 1.5),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 2, 11, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _WorkspaceAttachButton(
+                                workspacePath: widget.workspacePath,
+                                onTap: widget.running ? null : widget.onPickWorkspace,
+                              ),
+                              const SizedBox(width: 5),
+                              _SmallComposerActionButton(
+                                icon: Icons.attach_file_rounded,
+                                tooltip: 'Attach files or images (or drag from Finder)',
+                                onTap: widget.running ? null : _pickAttachments,
+                              ),
+                              const SizedBox(width: 5),
+                              _SmallComposerActionButton(
+                                icon: Icons.alternate_email_rounded,
+                                tooltip: 'Mention workspace file (@file)',
+                                onTap: widget.running ? null : _triggerAtButton,
+                              ),
+                              const SizedBox(width: 5),
+                              _ToolsConnectorButton(
+                                connectors: widget.connectors,
+                                onToggle: widget.onToggleConnector,
+                              ),
+                              const SizedBox(width: 5),
+                              _ExtendedThinkingButton(
+                                active: widget.extendedThinking,
+                                onTap: widget.onToggleThinking,
+                              ),
+                              const SizedBox(width: 5),
+                              _StylePickerButton(
+                                selected: widget.responseStyle,
+                                onSelected: widget.onSelectStyle,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (widget.models.isNotEmpty) ...[
+                        _ClaudeModelSelector(
+                          models: widget.models,
+                          selectedModel: widget.selectedModel,
+                          onSelected: widget.running ? null : widget.onSelectModel,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      _SendOrStopButton(
+                        running: widget.running,
+                        canSend: canSend,
+                        onSend: _submit,
+                        onStop: widget.onStop,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CallbackShortcuts(
-              bindings: {const SingleActivator(LogicalKeyboardKey.enter): _submit},
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                enabled: widget.enabled,
-                autofocus: true,
-                minLines: widget.minLines,
-                maxLines: 8,
-                keyboardType: TextInputType.multiline,
-                style: AppTheme.sansStyle(size: 15, wght: 420, color: t.ink, height: 1.5),
-                decoration: InputDecoration(
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-                  hintText: widget.placeholder,
-                  hintStyle: AppTheme.sansStyle(size: 15, wght: 405, color: t.inkFaint, height: 1.5),
+      ],
+    );
+  }
+}
+
+class _AtMentionPopupCard extends StatelessWidget {
+  const _AtMentionPopupCard({
+    required this.matches,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<String> matches;
+  final int selectedIndex;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.borderStrong),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.09),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
+            child: Row(
+              children: [
+                Text(
+                  'Workspace files',
+                  style: AppTheme.sansStyle(size: 11, wght: 560, color: t.inkFaint),
+                ),
+                const Spacer(),
+                Text(
+                  '↑↓ navigate · ↵ insert',
+                  style: AppTheme.sansStyle(size: 10.5, wght: 440, color: t.inkFaint),
+                ),
+              ],
+            ),
+          ),
+          for (var i = 0; i < matches.length; i++)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onSelect(matches[i]),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
+                decoration: BoxDecoration(
+                  color: i == selectedIndex ? t.subtle : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.insert_drive_file_outlined,
+                      size: 14.5,
+                      color: i == selectedIndex ? t.accent : t.inkMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      p.basename(matches[i]),
+                      style: AppTheme.sansStyle(
+                        size: 12.8,
+                        wght: i == selectedIndex ? 560 : 480,
+                        color: t.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        matches[i],
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.monoStyle(size: 11, color: t.inkFaint),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(11, 2, 11, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _WorkspaceAttachButton(
-                            workspacePath: widget.workspacePath,
-                            onTap: widget.running ? null : widget.onPickWorkspace,
-                          ),
-                          const SizedBox(width: 5),
-                          _ToolsConnectorButton(
-                            connectors: widget.connectors,
-                            onToggle: widget.onToggleConnector,
-                          ),
-                          const SizedBox(width: 5),
-                          _ExtendedThinkingButton(
-                            active: widget.extendedThinking,
-                            onTap: widget.onToggleThinking,
-                          ),
-                          const SizedBox(width: 5),
-                          _StylePickerButton(
-                            selected: widget.responseStyle,
-                            onSelected: widget.onSelectStyle,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (widget.models.isNotEmpty) ...[
-                    _ClaudeModelSelector(
-                      models: widget.models,
-                      selectedModel: widget.selectedModel,
-                      onSelected: widget.running ? null : widget.onSelectModel,
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  _SendOrStopButton(
-                    running: widget.running,
-                    canSend: canSend,
-                    onSend: _submit,
-                    onStop: widget.onStop,
-                  ),
-                ],
-              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentChip extends StatelessWidget {
+  const _AttachmentChip({required this.attachment, required this.onRemove});
+
+  final PromptAttachment attachment;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final file = File(attachment.path);
+    final canRenderThumb = attachment.isImage && file.existsSync();
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
+      decoration: BoxDecoration(
+        color: t.subtle.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (canRenderThumb)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: Image.file(file, width: 22, height: 22, fit: BoxFit.cover),
+            )
+          else
+            Icon(
+              attachment.isImage ? Icons.image_outlined : Icons.description_outlined,
+              size: 15,
+              color: t.accent,
             ),
-          ],
+          const SizedBox(width: 7),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(
+              attachment.name,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.sansStyle(size: 12, wght: 510, color: t.ink),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            attachment.sizeLabel,
+            style: AppTheme.sansStyle(size: 10.5, wght: 430, color: t.inkFaint),
+          ),
+          const SizedBox(width: 5),
+          GestureDetector(
+            onTap: onRemove,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Icon(Icons.close_rounded, size: 14, color: t.inkMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallComposerActionButton extends StatefulWidget {
+  const _SmallComposerActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  State<_SmallComposerActionButton> createState() => _SmallComposerActionButtonState();
+}
+
+class _SmallComposerActionButtonState extends State<_SmallComposerActionButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: ClaudeMotion.fast,
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 8.5),
+            decoration: BoxDecoration(
+              color: _hovered && widget.onTap != null ? t.subtle : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: t.border),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              widget.icon,
+              size: 15.5,
+              color: _hovered ? t.ink : t.inkMuted,
+            ),
+          ),
         ),
       ),
     );
@@ -278,7 +748,6 @@ class _WorkspaceAttachButtonState extends State<_WorkspaceAttachButton> {
   }
 }
 
-/// Claude Desktop's Search & Tools (MCP) slider button + popover.
 class _ToolsConnectorButton extends StatefulWidget {
   const _ToolsConnectorButton({required this.connectors, required this.onToggle});
 
@@ -371,7 +840,6 @@ class _ToolsConnectorButtonState extends State<_ToolsConnectorButton> {
   }
 }
 
-/// Claude Desktop's Extended Thinking toggle button.
 class _ExtendedThinkingButton extends StatefulWidget {
   const _ExtendedThinkingButton({required this.active, required this.onTap});
 
@@ -424,7 +892,6 @@ class _ExtendedThinkingButtonState extends State<_ExtendedThinkingButton> {
   }
 }
 
-/// Claude Desktop's writing style picker (`Normal`, `Concise`, `Explanatory`, `Formal`).
 class _StylePickerButton extends StatefulWidget {
   const _StylePickerButton({required this.selected, required this.onSelected});
 
@@ -518,7 +985,6 @@ class _StylePickerButtonState extends State<_StylePickerButton> {
   }
 }
 
-/// Popover model selector styled after Claude Desktop's model picker.
 class _ClaudeModelSelector extends StatefulWidget {
   const _ClaudeModelSelector({
     required this.models,

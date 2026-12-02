@@ -8,6 +8,7 @@ import '../../../../domain/models/approval_request.dart';
 import '../../../../domain/models/artifact_item.dart';
 import '../../../../domain/models/chat_message.dart';
 import '../../../../domain/models/platform_models.dart';
+import '../../../../domain/models/workspace_changes.dart';
 
 enum ResponseStyle {
   normal('Normal', 'Default balanced responses'),
@@ -192,15 +193,18 @@ class ChatViewModel extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> send(String text) async {
+  Future<void> send(String text, {List<PromptAttachment> attachments = const []}) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || isRunning) return;
+    if ((trimmed.isEmpty && attachments.isEmpty) || isRunning) return;
+    final effectiveText = trimmed.isEmpty
+        ? 'Attached ${attachments.map((a) => a.name).join(", ")}'
+        : trimmed;
 
     var thread = _activeThread;
     if (thread == null) {
       thread = ConversationThread(
         id: _draftSessionId,
-        title: _deriveTitle(trimmed),
+        title: _deriveTitle(effectiveText),
         updatedAt: DateTime.now(),
       );
       _threads.insert(0, thread);
@@ -212,13 +216,22 @@ class ChatViewModel extends ChangeNotifier {
         ..insert(0, thread);
     }
 
-    thread.messages.add(ChatMessage(id: 'm${_counter++}', role: MessageRole.user, text: trimmed));
+    thread.messages.add(ChatMessage(
+      id: 'm${_counter++}',
+      role: MessageRole.user,
+      text: effectiveText,
+      attachments: List.unmodifiable(attachments),
+    ));
     final assistantIndex = thread.messages.length;
     thread.messages.add(ChatMessage(id: 'm${_counter++}', role: MessageRole.assistant));
     _notify();
 
+    final wirePrompt = attachments.isEmpty
+        ? effectiveText
+        : '$effectiveText\n\n[Attached files: ${attachments.map((a) => a.path).join(", ")}]';
+
     try {
-      final (turnId, events) = await _engine.startTurn(sessionId: thread.id, text: trimmed);
+      final (turnId, events) = await _engine.startTurn(sessionId: thread.id, text: wirePrompt);
       _activeTurnId = turnId;
       final boundThread = thread;
       _turnSub = events.listen(

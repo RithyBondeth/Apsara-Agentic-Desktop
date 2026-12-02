@@ -3,10 +3,12 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
+import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/makor_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../browser/view_models/browser_view_model.dart';
+import '../../changes/view_models/workspace_changes_view_model.dart';
 import '../../platform/view_models/platform_view_model.dart';
 import '../../settings/view_models/preferences_view_model.dart';
 import '../../workspace/view_models/workspace_view_model.dart';
@@ -83,14 +85,17 @@ class _ChatViewState extends State<ChatView> {
   }
 
   /// Ensures a workspace is connected before sending the prompt.
-  Future<void> _handleSend(String text) async {
+  Future<void> _handleSend(
+    String text, [
+    List<PromptAttachment> attachments = const [],
+  ]) async {
     final workspaces = widget.workspaces;
     final chat = widget.chat;
     if (workspaces.current == null) {
       await pickAndOpenWorkspace(workspaces, chat);
       if (workspaces.status != ConnectionStatus.connected) return;
     }
-    await chat.send(text);
+    await chat.send(text, attachments: attachments);
   }
 
   @override
@@ -129,6 +134,7 @@ class _ChatViewState extends State<ChatView> {
                       platform: platform,
                       canType: canType,
                       onSend: _handleSend,
+                      onSendWithAttachments: _handleSend,
                     ),
                   _ => Stack(
                       key: const ValueKey('thread'),
@@ -188,6 +194,7 @@ class _ChatViewState extends State<ChatView> {
                                         onPickWorkspace: () => pickAndOpenWorkspace(workspaces, chat),
                                         onSelectModel: workspaces.selectModel,
                                         onSend: _handleSend,
+                                        onSendWithAttachments: _handleSend,
                                         onStop: chat.cancel,
                                         placeholder: switch (chat.executionMode) {
                                           AgentExecutionMode.chat => 'Reply to Apsara…',
@@ -324,6 +331,7 @@ class _TopWindowBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final browser = context.watch<BrowserViewModel>();
+    final changesVm = context.watch<WorkspaceChangesViewModel>();
     final hasMessages = chat.messages.isNotEmpty;
     final artifacts = chat.threadArtifacts;
     final onlinePhones = platform.onlineDeviceCount;
@@ -364,6 +372,57 @@ class _TopWindowBar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Workspace Git Changes & Checkpoints Split-Pane pill
+                    Tooltip(
+                      message: changesVm.paneOpen
+                          ? 'Close Workspace Changes (⌘⇧D)'
+                          : 'Inspect Git Diffs & Turn Checkpoints (⌘⇧D)',
+                      child: GestureDetector(
+                        onTap: () {
+                          if (!changesVm.paneOpen) {
+                            chat.closeArtifact();
+                            browser.toggleSplitPane(open: false);
+                            changesVm.refresh(workspaces.current);
+                          }
+                          changesVm.togglePane();
+                        },
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: AnimatedContainer(
+                            duration: ClaudeMotion.fast,
+                            padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 4.5),
+                            decoration: BoxDecoration(
+                              color: changesVm.paneOpen
+                                  ? t.accent.withValues(alpha: 0.14)
+                                  : t.subtle.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.difference_outlined,
+                                  size: 13.5,
+                                  color: changesVm.paneOpen ? t.accent : t.inkMuted,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  changesVm.changes.isEmpty
+                                      ? 'Changes'
+                                      : 'Changes (${changesVm.changes.length})',
+                                  style: AppTheme.sansStyle(
+                                    size: 11.8,
+                                    wght: 500,
+                                    color: changesVm.paneOpen ? t.accent : t.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     // Split-Pane Built-in Browser toggle pill
                     Tooltip(
                       message: browser.splitPaneOpen
@@ -371,7 +430,10 @@ class _TopWindowBar extends StatelessWidget {
                           : 'Open Split-Pane Browser (⌘⇧B)',
                       child: GestureDetector(
                         onTap: () {
-                          if (!browser.splitPaneOpen) chat.closeArtifact();
+                          if (!browser.splitPaneOpen) {
+                            chat.closeArtifact();
+                            changesVm.togglePane(open: false);
+                          }
                           browser.toggleSplitPane();
                         },
                         child: MouseRegion(
@@ -538,6 +600,7 @@ class _ClaudeHomeView extends StatelessWidget {
     required this.platform,
     required this.canType,
     required this.onSend,
+    required this.onSendWithAttachments,
   });
 
   final WorkspaceViewModel workspaces;
@@ -545,6 +608,7 @@ class _ClaudeHomeView extends StatelessWidget {
   final PlatformViewModel platform;
   final bool canType;
   final ValueChanged<String> onSend;
+  final PromptSubmitCallback onSendWithAttachments;
 
   static String _greeting(String name) {
     final hour = DateTime.now().hour;
@@ -638,8 +702,9 @@ class _ClaudeHomeView extends StatelessWidget {
                   onToggleConnector: chat.toggleConnector,
                   onPickWorkspace: () => pickAndOpenWorkspace(workspaces, chat),
                   onSelectModel: workspaces.selectModel,
-                  onSend: onSend,
-                  onStop: chat.cancel,
+                      onSend: onSend,
+                      onSendWithAttachments: onSendWithAttachments,
+                      onStop: chat.cancel,
                   minLines: 2,
                   placeholder: switch (chat.executionMode) {
                     AgentExecutionMode.chat => hasWorkspace
