@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../data/repositories/settings_repository.dart';
 import '../../../core/code/code_theme.dart';
+import '../../../core/theme/app_theme.dart';
 
 /// User profile, app appearance, chat font style, and code syntax theme preferences.
 class PreferencesViewModel extends ChangeNotifier {
@@ -30,9 +31,11 @@ class PreferencesViewModel extends ChangeNotifier {
   final SettingsRepository _settings;
 
   ThemeMode _themeMode = ThemeMode.system;
-  bool _chatFontSerif = true;
+  bool _chatFontSerif = false;
+  AppFontStyle _fontStyle = AppFontStyle.ubuntu;
+  double _uiScale = 0.90;
   CodeThemeId _codeTheme = CodeThemeId.claudeWarm;
-  double _codeFontSize = 12.8;
+  double _codeFontSize = 12.0;
   bool _showLineNumbers = true;
   bool _wrapCodeLines = false;
 
@@ -44,6 +47,8 @@ class PreferencesViewModel extends ChangeNotifier {
 
   ThemeMode get themeMode => _themeMode;
   bool get chatFontSerif => _chatFontSerif;
+  AppFontStyle get fontStyle => _fontStyle;
+  double get uiScale => _uiScale;
   CodeThemeId get codeTheme => _codeTheme;
   double get codeFontSize => _codeFontSize;
   bool get showLineNumbers => _showLineNumbers;
@@ -77,9 +82,12 @@ class PreferencesViewModel extends ChangeNotifier {
         orElse: () => ThemeMode.system,
       );
     }
-    _chatFontSerif = await _settings.chatSerif() ?? true;
+    _chatFontSerif = await _settings.chatSerif() ?? false;
+    _fontStyle = AppFontStyle.fromName(await _settings.fontStyle());
+    AppTheme.activeFontStyle = _fontStyle;
+    _uiScale = (await _settings.uiScale() ?? 0.90).clamp(0.80, 1.15);
     _codeTheme = CodeThemeId.fromName(await _settings.codeTheme());
-    _codeFontSize = (await _settings.codeFontSize() ?? 12.8).clamp(11.0, 16.5);
+    _codeFontSize = (await _settings.codeFontSize() ?? 12.0).clamp(10.0, 16.0);
     _showLineNumbers = await _settings.codeLineNumbers() ?? true;
     _wrapCodeLines = await _settings.codeWordWrap() ?? false;
 
@@ -111,6 +119,22 @@ class PreferencesViewModel extends ChangeNotifier {
     unawaited(_settings.setChatSerif(value));
   }
 
+  void setFontStyle(AppFontStyle style) {
+    if (_fontStyle == style) return;
+    _fontStyle = style;
+    AppTheme.activeFontStyle = style;
+    notifyListeners();
+    unawaited(_settings.setFontStyle(style.name));
+  }
+
+  void setUiScale(double scale) {
+    final clamped = scale.clamp(0.80, 1.15);
+    if ((_uiScale - clamped).abs() < 0.001) return;
+    _uiScale = clamped;
+    notifyListeners();
+    unawaited(_settings.setUiScale(clamped));
+  }
+
   void setCodeTheme(CodeThemeId theme) {
     if (_codeTheme == theme) return;
     _codeTheme = theme;
@@ -119,7 +143,7 @@ class PreferencesViewModel extends ChangeNotifier {
   }
 
   void setCodeFontSize(double size) {
-    final clamped = size.clamp(11.0, 16.5);
+    final clamped = size.clamp(10.0, 16.0);
     if (_codeFontSize == clamped) return;
     _codeFontSize = clamped;
     notifyListeners();

@@ -157,6 +157,9 @@ class _ChatViewState extends State<ChatView> {
                                         activeArtifactId: chat.activeArtifact?.id,
                                         onOpenArtifact: chat.openArtifact,
                                         onRetry: isLastAssistant ? chat.retryLastTurn : null,
+                                        onEditUserMessage: chat.isRunning
+                                            ? null
+                                            : (newText) => chat.editAndResend(chat.messages[i].id, newText),
                                       ),
                                     ),
                                   );
@@ -188,6 +191,9 @@ class _ChatViewState extends State<ChatView> {
                                         extendedThinking: chat.extendedThinking,
                                         responseStyle: chat.responseStyle,
                                         connectors: chat.connectors,
+                                        skills: platform.skills,
+                                        lastUserPrompt: chat.lastUserPrompt,
+                                        focusTick: chat.composerFocusTick,
                                         onToggleThinking: chat.toggleExtendedThinking,
                                         onSelectStyle: chat.setResponseStyle,
                                         onToggleConnector: chat.toggleConnector,
@@ -203,8 +209,11 @@ class _ChatViewState extends State<ChatView> {
                                         },
                                       ),
                                       const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                      Wrap(
+                                        alignment: WrapAlignment.center,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        spacing: 12,
+                                        runSpacing: 6,
                                         children: [
                                           SlidingPillSegmented<AgentExecutionMode>(
                                             items: AgentExecutionMode.values,
@@ -213,16 +222,13 @@ class _ChatViewState extends State<ChatView> {
                                             labelBuilder: (m) => m.label,
                                             onChanged: chat.setExecutionMode,
                                           ),
-                                          const SizedBox(width: 12),
-                                          Flexible(
-                                            child: Text(
-                                              'Apsara checks permissions before mutating files.',
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTheme.sansStyle(
-                                                size: 11.5,
-                                                wght: 410,
-                                                color: context.tokens.inkFaint,
-                                              ),
+                                          Text(
+                                            'Apsara checks permissions before mutating files.',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTheme.sansStyle(
+                                              size: 11.5,
+                                              wght: 410,
+                                              color: context.tokens.inkFaint,
                                             ),
                                           ),
                                         ],
@@ -336,11 +342,15 @@ class _TopWindowBar extends StatelessWidget {
     final artifacts = chat.threadArtifacts;
     final onlinePhones = platform.onlineDeviceCount;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: SizedBox(
-        height: 46,
-        child: Row(
+    return WindowDragArea(
+      child: LayoutBuilder(
+        builder: (context, barConstraints) {
+          final showSecondaryPills = barConstraints.maxWidth >= 600;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: SizedBox(
+              height: 46,
+              child: Row(
           children: [
             Expanded(
               child: hasMessages
@@ -470,48 +480,50 @@ class _TopWindowBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    // Remote Phone Companion live pill
-                    Tooltip(
-                      message: onlinePhones > 0
-                          ? 'Remote Companion connected ($onlinePhones phone online)'
-                          : 'Pair phone for remote coding & approvals',
-                      child: GestureDetector(
-                        onTap: () => platform.setSection(NavSection.remote),
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 4.5),
-                            decoration: BoxDecoration(
-                              color: onlinePhones > 0
-                                  ? t.success.withValues(alpha: 0.11)
-                                  : t.subtle.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.phone_iphone_rounded,
-                                  size: 13.5,
-                                  color: onlinePhones > 0 ? t.success : t.inkMuted,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  onlinePhones > 0 ? 'Phone synced' : 'Pair phone',
-                                  style: AppTheme.sansStyle(
-                                    size: 11.8,
-                                    wght: 500,
+                    if (showSecondaryPills) ...[
+                      const SizedBox(width: 8),
+                      // Remote Phone Companion live pill
+                      Tooltip(
+                        message: onlinePhones > 0
+                            ? 'Remote Companion connected ($onlinePhones phone online)'
+                            : 'Pair phone for remote coding & approvals',
+                        child: GestureDetector(
+                          onTap: () => platform.setSection(NavSection.remote),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 4.5),
+                              decoration: BoxDecoration(
+                                color: onlinePhones > 0
+                                    ? t.success.withValues(alpha: 0.11)
+                                    : t.subtle.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.phone_iphone_rounded,
+                                    size: 13.5,
                                     color: onlinePhones > 0 ? t.success : t.inkMuted,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    onlinePhones > 0 ? 'Phone synced' : 'Pair phone',
+                                    style: AppTheme.sansStyle(
+                                      size: 11.8,
+                                      wght: 500,
+                                      color: onlinePhones > 0 ? t.success : t.inkMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    if (workspaces.current != null) ...[
+                    ],
+                    if (showSecondaryPills && workspaces.current != null) ...[
                       const SizedBox(width: 8),
                       GestureDetector(
                         onTap: () => platform.setSection(NavSection.projects),
@@ -584,6 +596,9 @@ class _TopWindowBar extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+        },
       ),
     );
   }
@@ -686,8 +701,8 @@ class _ClaudeHomeView extends StatelessWidget {
               ),
               const SizedBox(height: 28),
               FadeSlideIn(
-                delay: const Duration(milliseconds: 70),
-                offsetY: 12,
+                delay: const Duration(milliseconds: 20),
+                offsetY: 5,
                 child: Composer(
                   enabled: canType,
                   running: chat.isRunning,
@@ -697,6 +712,9 @@ class _ClaudeHomeView extends StatelessWidget {
                   extendedThinking: chat.extendedThinking,
                   responseStyle: chat.responseStyle,
                   connectors: chat.connectors,
+                  skills: platform.skills,
+                  lastUserPrompt: chat.lastUserPrompt,
+                  focusTick: chat.composerFocusTick,
                   onToggleThinking: chat.toggleExtendedThinking,
                   onSelectStyle: chat.setResponseStyle,
                   onToggleConnector: chat.toggleConnector,
@@ -717,8 +735,8 @@ class _ClaudeHomeView extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               FadeSlideIn(
-                delay: const Duration(milliseconds: 115),
-                offsetY: 10,
+                delay: const Duration(milliseconds: 40),
+                offsetY: 4,
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 8,

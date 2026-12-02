@@ -76,14 +76,24 @@ class ApsaraApp extends StatelessWidget {
         ),
       ],
       child: Consumer<PreferencesViewModel>(
-        builder: (context, prefs, _) => MaterialApp(
-          title: 'Apsara',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
-          themeMode: prefs.themeMode,
-          home: const AppShell(),
-        ),
+        builder: (context, prefs, _) {
+          AppTheme.activeFontStyle = prefs.fontStyle;
+          return MaterialApp(
+            title: 'Apsara',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: prefs.themeMode,
+            builder: (context, child) {
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                data: media.copyWith(textScaler: TextScaler.linear(prefs.uiScale)),
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
+            home: const AppShell(),
+          );
+        },
       ),
     );
   }

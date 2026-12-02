@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -31,11 +32,11 @@ class ApsaraSparkIcon extends StatefulWidget {
 class _ApsaraSparkIconState extends State<ApsaraSparkIcon> with TickerProviderStateMixin {
   late final AnimationController _spinController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2200),
+    duration: const Duration(milliseconds: 1400),
   );
   late final AnimationController _bloomController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 520),
+    duration: const Duration(milliseconds: 200),
   );
   bool _hovered = false;
 
@@ -72,17 +73,15 @@ class _ApsaraSparkIconState extends State<ApsaraSparkIcon> with TickerProviderSt
     final core = AnimatedBuilder(
       animation: Listenable.merge([_spinController, _bloomController]),
       builder: (context, _) {
-        final bloom = Curves.easeOutBack.transform(_bloomController.value);
+        final bloom = ClaudeMotion.springOut.transform(_bloomController.value);
         final t = _spinController.value;
-        // Stepped ease rotation + subtle ray pulse when thinking
-        final angle = widget.spinning
-            ? (Curves.easeInOutCubic.transform((t * 2) % 1.0) + (t * 2).floor()) * (math.pi / 3)
-            : (_hovered ? math.pi / 7 : 0.0);
-        final pulse = widget.spinning ? (0.86 + 0.14 * math.sin(t * 2 * math.pi)) : 1.0;
+        // Fluid continuous rotation + subtle ray pulse when thinking
+        final angle = widget.spinning ? (t * 2 * math.pi) : (_hovered ? math.pi / 7 : 0.0);
+        final pulse = widget.spinning ? (0.90 + 0.10 * math.sin(t * 2 * math.pi)) : 1.0;
 
         return AnimatedRotation(
           turns: widget.spinning ? 0 : (_hovered ? 0.08 : 0),
-          duration: const Duration(milliseconds: 360),
+          duration: ClaudeMotion.medium,
           curve: ClaudeMotion.springOut,
           child: Transform.scale(
             scale: bloom,
@@ -154,14 +153,14 @@ class _SparkPainter extends CustomPainter {
       old.color != color || old.rotation != rotation || old.rayPulse != rayPulse;
 }
 
-/// Editorial fade + upward glide entrance used on greetings, cards, and new turns.
+/// Crisp GPU-composited fade + micro-glide entrance used on greetings, cards, and new turns.
 class FadeSlideIn extends StatefulWidget {
   const FadeSlideIn({
     super.key,
     required this.child,
     this.delay = Duration.zero,
     this.duration = ClaudeMotion.entrance,
-    this.offsetY = 10,
+    this.offsetY = 5,
   });
 
   final Widget child;
@@ -177,6 +176,10 @@ class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStat
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: widget.duration,
+  );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: ClaudeMotion.springOut,
   );
   Timer? _delayTimer;
 
@@ -201,14 +204,13 @@ class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _controller, curve: ClaudeMotion.springOut);
-    return AnimatedBuilder(
-      animation: curved,
-      child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: curved.value,
-        child: Transform.translate(
-          offset: Offset(0, (1 - curved.value) * widget.offsetY),
+    return FadeTransition(
+      opacity: _curved,
+      child: AnimatedBuilder(
+        animation: _curved,
+        child: widget.child,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, (1 - _curved.value) * widget.offsetY),
           child: child,
         ),
       ),
@@ -437,6 +439,7 @@ class _CopyIconButtonState extends State<CopyIconButton> {
     await Clipboard.setData(ClipboardData(text: widget.textToCopy));
     if (!mounted) return;
     setState(() => _copied = true);
+    ApsaraToast.show(context, 'Copied to clipboard', icon: Icons.check_rounded);
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _copied = false);
@@ -494,6 +497,159 @@ class _CopyIconButtonState extends State<CopyIconButton> {
                   ),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Native macOS draggable titlebar region for seamless full-bleed windows.
+/// Dragging moves the window; double-clicking zooms/restores it.
+class WindowDragArea extends StatelessWidget {
+  const WindowDragArea({super.key, required this.child});
+
+  final Widget child;
+
+  static const _channel = MethodChannel('dev.apsara/window');
+
+  static bool get _enabled {
+    if (!Platform.isMacOS) return false;
+    return !Platform.environment.containsKey('FLUTTER_TEST');
+  }
+
+  void _startDrag() {
+    if (!_enabled) return;
+    unawaited(_channel.invokeMethod<void>('startDrag').catchError((_) {}));
+  }
+
+  void _toggleZoom() {
+    if (!_enabled) return;
+    unawaited(_channel.invokeMethod<void>('toggleZoom').catchError((_) {}));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) => _startDrag(),
+            onDoubleTap: _toggleZoom,
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+/// Calm, non-blocking floating editorial toast notification.
+abstract final class ApsaraToast {
+  static OverlayEntry? _activeEntry;
+  static Timer? _dismissTimer;
+
+  static void show(
+    BuildContext context,
+    String message, {
+    IconData icon = Icons.check_circle_outline_rounded,
+    bool isError = false,
+    Duration duration = const Duration(milliseconds: 2200),
+  }) {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    _dismissTimer?.cancel();
+    _activeEntry?.remove();
+    _activeEntry = null;
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (ctx) => _FloatingToastOverlay(
+        message: message,
+        icon: icon,
+        isError: isError,
+      ),
+    );
+    _activeEntry = entry;
+    overlay.insert(entry);
+
+    _dismissTimer = Timer(duration, () {
+      if (_activeEntry == entry) {
+        entry.remove();
+        _activeEntry = null;
+      }
+    });
+  }
+}
+
+class _FloatingToastOverlay extends StatelessWidget {
+  const _FloatingToastOverlay({
+    required this.message,
+    required this.icon,
+    required this.isError,
+  });
+
+  final String message;
+  final IconData icon;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 24,
+      child: IgnorePointer(
+        child: Center(
+          child: FadeSlideIn(
+            duration: ClaudeMotion.fast,
+            offsetY: 10,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF33322E) : const Color(0xFF1F1E1C),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isError
+                        ? t.danger.withValues(alpha: 0.45)
+                        : Colors.white.withValues(alpha: 0.1),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 15,
+                      color: isError ? t.danger : t.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      message,
+                      style: AppTheme.sansStyle(
+                        size: 12.5,
+                        wght: 500,
+                        color: const Color(0xFFF5F4EF),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

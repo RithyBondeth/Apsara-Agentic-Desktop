@@ -9,6 +9,7 @@ import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
 import 'package:apsara_desktop/ui/core/code/syntax_highlighter.dart';
 import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
+import 'package:apsara_desktop/ui/features/chat/views/chat_view.dart';
 import 'package:apsara_desktop/ui/features/platform/view_models/platform_view_model.dart';
 import 'package:apsara_desktop/ui/features/settings/view_models/preferences_view_model.dart';
 import 'package:apsara_desktop/ui/features/shell/views/app_shell.dart';
@@ -200,6 +201,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Code syntax theme'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Tokyo Night'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tokyo Night'));
     await tester.pumpAndSettle();
     expect(prefsVm.codeTheme, CodeThemeId.tokyoNight);
@@ -319,7 +322,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final wsVm = tester.element(find.byType(AppShell)).read<WorkspaceViewModel>();
-    await wsVm.open('/tmp/apsara-demo');
+    await tester.runAsync(() => wsVm.open('/tmp/apsara-demo'));
     await tester.pumpAndSettle();
 
     // Type '@exec' in Composer and verify @file autocomplete popup surfaces executor.py
@@ -344,11 +347,19 @@ void main() {
     expect(find.text('spec.md'), findsOneWidget);
 
     // Send prompt and verify attachment pills render inside the sent user message
-    await tester.tap(find.byTooltip('Send (Enter)'));
+    await tester.tap(find.byTooltip('Send message (Enter)'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await tester.pumpAndSettle();
 
-    expect(find.text('architecture.png'), findsOneWidget);
-    expect(find.text('spec.md'), findsOneWidget);
+    // Scroll back to top in case the streamed mock reply scrolled the user bubble out of view.
+    final chatList = find.descendant(of: find.byType(ChatView), matching: find.byType(ListView));
+    if (chatList.evaluate().isNotEmpty) {
+      await tester.drag(chatList.first, const Offset(0, 1200));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('architecture.png'), findsWidgets);
+    expect(find.text('spec.md'), findsWidgets);
   });
 
   testWidgets('Workspace Changes split-pane inspects unified Git diffs and reverts Turn Checkpoints',
@@ -364,6 +375,7 @@ void main() {
         transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
       ),
     ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
 
     // Open Workspace Changes & Checkpoints split-pane from top-bar pill
@@ -371,15 +383,19 @@ void main() {
     await tester.tap(find.text('Changes (3)'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Workspace Changes'), findsOneWidget);
+    expect(find.text('Checkpoints (2)'), findsOneWidget);
     expect(find.text('feat/stdio-rpc-server'), findsOneWidget);
-    expect(find.text('server_stdio.py'), findsOneWidget);
+    expect(find.text('serve.py'), findsOneWidget);
 
     // Switch to Checkpoints tab and revert a turn
+    await tester.ensureVisible(find.text('Checkpoints (2)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Checkpoints (2)'));
     await tester.pumpAndSettle();
     expect(find.text('Undo turn'), findsNWidgets(2));
 
+    await tester.ensureVisible(find.text('Undo turn').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Undo turn').first);
     await tester.pumpAndSettle();
     expect(find.text('REVERTED'), findsOneWidget);

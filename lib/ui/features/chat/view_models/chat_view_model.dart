@@ -90,7 +90,27 @@ class ChatViewModel extends ChangeNotifier {
   ];
 
   int _counter = 0;
+  int _composerFocusTick = 0;
   bool _disposed = false;
+
+  int get composerFocusTick => _composerFocusTick;
+
+  void requestComposerFocus() {
+    _composerFocusTick++;
+    _notify();
+  }
+
+  /// Most recent user prompt text in the active thread (for `↑` recall in an empty composer).
+  String? get lastUserPrompt {
+    final list = _activeThread?.messages;
+    if (list == null) return null;
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i].role == MessageRole.user && list[i].text.trim().isNotEmpty) {
+        return list[i].text;
+      }
+    }
+    return null;
+  }
 
   List<ConversationThread> get _threads =>
       _threadsByWorkspace.putIfAbsent(_currentBucket, () => <ConversationThread>[]);
@@ -313,7 +333,24 @@ class ChatViewModel extends ChangeNotifier {
     if (thread.messages.last.role != MessageRole.assistant) return;
     thread.messages.removeLast();
     final lastUser = thread.messages.removeLast();
-    await send(lastUser.text);
+    await send(lastUser.text, attachments: lastUser.attachments);
+  }
+
+  /// Edits an earlier user prompt, truncates subsequent turns, and re-runs from that point.
+  Future<void> editAndResend(String messageId, String newText) async {
+    final thread = _activeThread;
+    final trimmed = newText.trim();
+    if (isRunning || thread == null || trimmed.isEmpty) return;
+    final index = thread.messages.indexWhere((m) => m.id == messageId && m.role == MessageRole.user);
+    if (index == -1) return;
+    final originalAttachments = thread.messages[index].attachments;
+    thread.messages.removeRange(index, thread.messages.length);
+    if (index == 0) {
+      thread.title = _deriveTitle(trimmed);
+    }
+    _activeArtifact = null;
+    _notify();
+    await send(trimmed, attachments: originalAttachments);
   }
 
   /// Starts a fresh empty draft view while keeping previous threads in Recents.

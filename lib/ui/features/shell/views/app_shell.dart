@@ -8,6 +8,7 @@ import '../../../../data/repositories/engine_repository.dart';
 import '../../../../domain/models/platform_models.dart';
 import '../../../../main_config.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/makor_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../automations/views/automations_view.dart';
 import '../../browser/view_models/browser_view_model.dart';
@@ -26,7 +27,9 @@ import '../../settings/views/settings_dialog.dart';
 import '../../settings/views/settings_view.dart';
 import '../../workspace/view_models/workspace_view_model.dart';
 import '../../workspace/views/workspace_sidebar.dart';
+import 'engine_output_drawer.dart';
 import 'search_palette_dialog.dart';
+import 'shortcuts_sheet_dialog.dart';
 
 /// Flagship 3-zone platform shell with:
 /// - Native macOS `PlatformMenuBar` (`Apsara`, `File`, `View`, `Navigate`, `Window`)
@@ -44,8 +47,11 @@ class _AppShellState extends State<AppShell> {
   bool _sidebarOpen = true;
   double _splitRatio = 0.44;
   bool _draggingSplit = false;
+  bool _outputDrawerOpen = false;
+  double _outputDrawerHeight = 210.0;
 
   void _toggleSidebar() => setState(() => _sidebarOpen = !_sidebarOpen);
+  void _toggleOutputDrawer() => setState(() => _outputDrawerOpen = !_outputDrawerOpen);
 
   static bool _supportsNativeMenuBar() {
     if (!Platform.isMacOS) return false;
@@ -107,6 +113,13 @@ class _AppShellState extends State<AppShell> {
         },
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
             showSearchPaletteDialog(context, workspaces: workspaces, chat: chat),
+        const SingleActivator(LogicalKeyboardKey.keyL, meta: true): () {
+          platform.setSection(NavSection.chat);
+          chat.requestComposerFocus();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): _toggleOutputDrawer,
+        const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
+            showShortcutsSheetDialog(context),
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () => openSettingsPage(context),
         const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
             platform.setSection(NavSection.chat),
@@ -127,16 +140,22 @@ class _AppShellState extends State<AppShell> {
           backgroundColor: t.canvas,
           body: LayoutBuilder(
             builder: (context, constraints) {
+              final effectiveSidebarOpen =
+                  _sidebarOpen && !(showRightPane && constraints.maxWidth < 1080) && constraints.maxWidth >= 820;
+              final sidebarWidth = effectiveSidebarOpen ? 268.0 : 52.0;
+              final availableForRight = (constraints.maxWidth - sidebarWidth - 380.0).clamp(0.0, constraints.maxWidth * 0.64);
+              final maxRight = availableForRight.clamp(280.0, constraints.maxWidth * 0.64);
+              final minRight = 280.0.clamp(0.0, maxRight);
               final rightPaneWidth = !showRightPane
                   ? 0.0
-                  : (constraints.maxWidth * _splitRatio).clamp(380.0, constraints.maxWidth * 0.64);
+                  : (constraints.maxWidth * _splitRatio).clamp(minRight, maxRight);
 
               return Row(
                 children: [
                   AnimatedContainer(
                     duration: ClaudeMotion.medium,
                     curve: ClaudeMotion.springOut,
-                    width: _sidebarOpen ? 268 : 52,
+                    width: sidebarWidth,
                     clipBehavior: Clip.hardEdge,
                     decoration: BoxDecoration(
                       color: t.sidebar,
@@ -144,7 +163,7 @@ class _AppShellState extends State<AppShell> {
                     ),
                     child: AnimatedSwitcher(
                       duration: ClaudeMotion.fast,
-                      child: _sidebarOpen
+                      child: effectiveSidebarOpen
                           ? OverflowBox(
                               key: const ValueKey('expanded-sidebar'),
                               alignment: Alignment.topLeft,
@@ -170,61 +189,85 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ),
                   Expanded(
-                    child: ClaudeViewportSwitcher(
-                      child: switch (platform.section) {
-                        NavSection.chat => ChatView(
-                            key: const ValueKey('sec-chat'),
-                            workspaces: workspaces,
-                            chat: chat,
-                            platform: platform,
-                            isMock: isMock,
-                            sidebarOpen: _sidebarOpen,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: ClaudeViewportSwitcher(
+                            child: switch (platform.section) {
+                              NavSection.chat => ChatView(
+                                  key: const ValueKey('sec-chat'),
+                                  workspaces: workspaces,
+                                  chat: chat,
+                                  platform: platform,
+                                  isMock: isMock,
+                                  sidebarOpen: _sidebarOpen,
+                                ),
+                              NavSection.browser => BuiltInBrowserView(
+                                  key: const ValueKey('sec-browser'),
+                                  browser: browser,
+                                  platform: platform,
+                                  workspaces: workspaces,
+                                  chat: chat,
+                                ),
+                              NavSection.projects => ProjectsHubView(
+                                  key: const ValueKey('sec-projects'),
+                                  workspaces: workspaces,
+                                  chat: chat,
+                                  platform: platform,
+                                ),
+                              NavSection.plugins => PluginsMarketplaceView(
+                                  key: const ValueKey('sec-plugins'),
+                                  platform: platform,
+                                ),
+                              NavSection.automations => AutomationsView(
+                                  key: const ValueKey('sec-automations'),
+                                  platform: platform,
+                                  workspaces: workspaces,
+                                  chat: chat,
+                                ),
+                              NavSection.remote => RemoteCompanionView(
+                                  key: const ValueKey('sec-remote'),
+                                  platform: platform,
+                                  workspaces: workspaces,
+                                  chat: chat,
+                                ),
+                              NavSection.settings => SettingsView(
+                                  key: const ValueKey('sec-settings'),
+                                  platform: platform,
+                                  preferences: preferences,
+                                ),
+                            },
                           ),
-                        NavSection.browser => BuiltInBrowserView(
-                            key: const ValueKey('sec-browser'),
-                            browser: browser,
-                            platform: platform,
-                            workspaces: workspaces,
-                            chat: chat,
-                          ),
-                        NavSection.projects => ProjectsHubView(
-                            key: const ValueKey('sec-projects'),
-                            workspaces: workspaces,
-                            chat: chat,
-                            platform: platform,
-                          ),
-                        NavSection.plugins => PluginsMarketplaceView(
-                            key: const ValueKey('sec-plugins'),
-                            platform: platform,
-                          ),
-                        NavSection.automations => AutomationsView(
-                            key: const ValueKey('sec-automations'),
-                            platform: platform,
-                            workspaces: workspaces,
-                            chat: chat,
-                          ),
-                        NavSection.remote => RemoteCompanionView(
-                            key: const ValueKey('sec-remote'),
-                            platform: platform,
-                            workspaces: workspaces,
-                            chat: chat,
-                          ),
-                        NavSection.settings => SettingsView(
-                            key: const ValueKey('sec-settings'),
-                            platform: platform,
-                            preferences: preferences,
-                          ),
-                      },
+                        ),
+                        AnimatedSize(
+                          duration: ClaudeMotion.medium,
+                          curve: ClaudeMotion.springOut,
+                          alignment: Alignment.bottomCenter,
+                          child: _outputDrawerOpen
+                              ? EngineOutputDrawer(
+                                  height: _outputDrawerHeight,
+                                  isMock: isMock,
+                                  workspacePath: workspaces.current,
+                                  onResizeDelta: (dy) => setState(() {
+                                    _outputDrawerHeight =
+                                        (_outputDrawerHeight - dy).clamp(130.0, 380.0);
+                                  }),
+                                  onResetHeight: () => setState(() => _outputDrawerHeight = 210.0),
+                                  onClose: _toggleOutputDrawer,
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
                     ),
                   ),
                   if (showRightPane)
                     _SplitResizeHandle(
                       onDragStart: () => setState(() => _draggingSplit = true),
                       onDragEnd: () => setState(() => _draggingSplit = false),
+                      onReset: () => setState(() => _splitRatio = 0.44),
                       onDelta: (dx) {
                         setState(() {
-                          final nextWidth = (rightPaneWidth - dx)
-                              .clamp(380.0, constraints.maxWidth * 0.64);
+                          final nextWidth = (rightPaneWidth - dx).clamp(minRight, maxRight);
                           _splitRatio = nextWidth / constraints.maxWidth;
                         });
                       },
@@ -241,26 +284,62 @@ class _AppShellState extends State<AppShell> {
                             alignment: Alignment.topLeft,
                             minWidth: rightPaneWidth,
                             maxWidth: rightPaneWidth,
-                            child: showArtifactPane
-                                ? ArtifactPanel(
-                                    artifact: activeArtifact,
-                                    allArtifacts: chat.threadArtifacts,
-                                    onSelectArtifact: chat.openArtifact,
-                                    onClose: chat.closeArtifact,
-                                  )
-                                : showChangesPane
-                                    ? WorkspaceChangesPanel(
-                                        changesVm: changesVm,
-                                        chat: chat,
-                                        workspacePath: workspaces.current,
-                                      )
-                                    : BuiltInBrowserView(
-                                        browser: browser,
-                                        platform: platform,
-                                        workspaces: workspaces,
-                                        chat: chat,
-                                        isSplitPane: true,
-                                      ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _RightPaneSwitcherBar(
+                                  activePane: showArtifactPane
+                                      ? _RightPaneKind.artifact
+                                      : showChangesPane
+                                          ? _RightPaneKind.changes
+                                          : _RightPaneKind.browser,
+                                  artifactCount: chat.threadArtifacts.length,
+                                  changesCount: changesVm.changes.length,
+                                  onSelect: (kind) {
+                                    switch (kind) {
+                                      case _RightPaneKind.artifact:
+                                        final arts = chat.threadArtifacts;
+                                        if (arts.isNotEmpty) {
+                                          changesVm.togglePane(open: false);
+                                          browser.toggleSplitPane(open: false);
+                                          chat.openArtifact(chat.activeArtifact ?? arts.last);
+                                        }
+                                      case _RightPaneKind.changes:
+                                        chat.closeArtifact();
+                                        browser.toggleSplitPane(open: false);
+                                        changesVm.refresh(workspaces.current);
+                                        changesVm.togglePane(open: true);
+                                      case _RightPaneKind.browser:
+                                        chat.closeArtifact();
+                                        changesVm.togglePane(open: false);
+                                        browser.toggleSplitPane(open: true);
+                                    }
+                                  },
+                                ),
+                                Expanded(
+                                  child: showArtifactPane
+                                      ? ArtifactPanel(
+                                          artifact: activeArtifact,
+                                          allArtifacts: chat.threadArtifacts,
+                                          onSelectArtifact: chat.openArtifact,
+                                          onClose: chat.closeArtifact,
+                                        )
+                                      : showChangesPane
+                                          ? WorkspaceChangesPanel(
+                                              changesVm: changesVm,
+                                              chat: chat,
+                                              workspacePath: workspaces.current,
+                                            )
+                                          : BuiltInBrowserView(
+                                              browser: browser,
+                                              platform: platform,
+                                              workspaces: workspaces,
+                                              chat: chat,
+                                              isSplitPane: true,
+                                            ),
+                                ),
+                              ],
+                            ),
                           ),
                   ),
                 ],
@@ -351,6 +430,16 @@ class _AppShellState extends State<AppShell> {
               shortcut: const SingleActivator(LogicalKeyboardKey.keyD, meta: true, shift: true),
               onSelected: toggleChangesSplit,
             ),
+            PlatformMenuItem(
+              label: _outputDrawerOpen ? 'Hide Engine Output Drawer' : 'Show Engine Output Drawer',
+              shortcut: const SingleActivator(LogicalKeyboardKey.keyJ, meta: true),
+              onSelected: _toggleOutputDrawer,
+            ),
+            PlatformMenuItem(
+              label: 'Keyboard Shortcuts…',
+              shortcut: const SingleActivator(LogicalKeyboardKey.slash, meta: true),
+              onSelected: () => showShortcutsSheetDialog(context),
+            ),
             PlatformMenuItemGroup(
               members: [
                 PlatformMenuItem(
@@ -422,11 +511,13 @@ class _SplitResizeHandle extends StatefulWidget {
     required this.onDragStart,
     required this.onDragEnd,
     required this.onDelta,
+    required this.onReset,
   });
 
   final VoidCallback onDragStart;
   final VoidCallback onDragEnd;
   final ValueChanged<double> onDelta;
+  final VoidCallback onReset;
 
   @override
   State<_SplitResizeHandle> createState() => _SplitResizeHandleState();
@@ -438,28 +529,177 @@ class _SplitResizeHandleState extends State<_SplitResizeHandle> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    return Tooltip(
+      message: 'Drag to resize · Double-click to reset',
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTap: widget.onReset,
+          onHorizontalDragStart: (_) => widget.onDragStart(),
+          onHorizontalDragUpdate: (details) => widget.onDelta(details.delta.dx),
+          onHorizontalDragEnd: (_) => widget.onDragEnd(),
+          onHorizontalDragCancel: widget.onDragEnd,
+          child: SizedBox(
+            width: 10,
+            child: Center(
+              child: AnimatedContainer(
+                duration: ClaudeMotion.fast,
+                width: _hovered ? 3.0 : 1.0,
+                height: _hovered ? 48 : 28,
+                decoration: BoxDecoration(
+                  color: _hovered ? t.accent : t.borderStrong.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _RightPaneKind { artifact, changes, browser }
+
+class _RightPaneSwitcherBar extends StatelessWidget {
+  const _RightPaneSwitcherBar({
+    required this.activePane,
+    required this.artifactCount,
+    required this.changesCount,
+    required this.onSelect,
+  });
+
+  final _RightPaneKind activePane;
+  final int artifactCount;
+  final int changesCount;
+  final ValueChanged<_RightPaneKind> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return WindowDragArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showShortcutHint = constraints.maxWidth >= 430;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _PaneTabPill(
+                          icon: Icons.layers_outlined,
+                          label: artifactCount > 0 ? 'Artifact ($artifactCount)' : 'Artifact',
+                          selected: activePane == _RightPaneKind.artifact,
+                          enabled: artifactCount > 0 || activePane == _RightPaneKind.artifact,
+                          onTap: () => onSelect(_RightPaneKind.artifact),
+                        ),
+                        const SizedBox(width: 6),
+                        _PaneTabPill(
+                          icon: Icons.difference_outlined,
+                          label: changesCount > 0 ? 'Diff ($changesCount)' : 'Diff',
+                          selected: activePane == _RightPaneKind.changes,
+                          enabled: true,
+                          onTap: () => onSelect(_RightPaneKind.changes),
+                        ),
+                        const SizedBox(width: 6),
+                        _PaneTabPill(
+                          icon: Icons.public_rounded,
+                          label: 'Browser',
+                          selected: activePane == _RightPaneKind.browser,
+                          enabled: true,
+                          onTap: () => onSelect(_RightPaneKind.browser),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (showShortcutHint) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '⌘⇧D · ⌘⇧B',
+                    style: AppTheme.monoStyle(size: 10.5, wght: 440, color: t.inkFaint),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PaneTabPill extends StatefulWidget {
+  const _PaneTabPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  State<_PaneTabPill> createState() => _PaneTabPillState();
+}
+
+class _PaneTabPillState extends State<_PaneTabPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final fg = !widget.enabled
+        ? t.inkFaint.withValues(alpha: 0.5)
+        : widget.selected
+            ? t.accent
+            : (_hovered ? t.ink : t.inkMuted);
     return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
+      cursor: widget.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => widget.onDragStart(),
-        onHorizontalDragUpdate: (details) => widget.onDelta(details.delta.dx),
-        onHorizontalDragEnd: (_) => widget.onDragEnd(),
-        onHorizontalDragCancel: widget.onDragEnd,
-        child: SizedBox(
-          width: 10,
-          child: Center(
-            child: AnimatedContainer(
-              duration: ClaudeMotion.fast,
-              width: _hovered ? 3.0 : 1.0,
-              height: _hovered ? 48 : 28,
-              decoration: BoxDecoration(
-                color: _hovered ? t.accent : t.borderStrong.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(999),
-              ),
+        onTap: widget.enabled ? widget.onTap : null,
+        child: AnimatedContainer(
+          duration: ClaudeMotion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? t.accent.withValues(alpha: 0.12)
+                : (_hovered && widget.enabled ? t.subtle : Colors.transparent),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: widget.selected ? t.accent.withValues(alpha: 0.32) : t.border,
             ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.icon, size: 13.5, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                widget.label,
+                style: AppTheme.sansStyle(
+                  size: 11.8,
+                  wght: widget.selected ? 590 : 470,
+                  color: fg,
+                ),
+              ),
+            ],
           ),
         ),
       ),
