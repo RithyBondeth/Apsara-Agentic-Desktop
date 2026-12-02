@@ -11,7 +11,7 @@ import '../../../../domain/models/artifact_item.dart';
 import '../../../../domain/models/chat_message.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../settings/view_models/preferences_view_model.dart';
 
 class MessageTile extends StatelessWidget {
@@ -517,7 +517,7 @@ class _ExtendedThinkingCardState extends State<_ExtendedThinkingCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.activelyThinking) ...[
-                    const ApsaraSparkIcon(size: 14, spinning: true),
+                    const ApsaraBrandIcon(size: 14, spinning: true),
                     const SizedBox(width: 7),
                   ],
                   Text(
@@ -720,7 +720,7 @@ class _ThinkingRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const ApsaraSparkIcon(size: 18, spinning: true),
+        const ApsaraBrandIcon(size: 18, spinning: true),
         const SizedBox(width: 9),
         AnimatedSwitcher(
           duration: ClaudeMotion.fast,
@@ -787,7 +787,7 @@ class _CollapsibleToolsCardState extends State<_CollapsibleToolsCard> {
                 child: Row(
                   children: [
                     if (running.isNotEmpty)
-                      const ApsaraSparkIcon(size: 14, spinning: true)
+                      const ApsaraBrandIcon(size: 14, spinning: true)
                     else
                       Icon(Icons.handyman_outlined, size: 14, color: t.inkMuted),
                     const SizedBox(width: 8),
@@ -926,7 +926,7 @@ class _TurnActionBar extends StatelessWidget {
       height: 30,
       child: Row(
         children: [
-          const ApsaraSparkIcon(size: 15, interactive: true),
+          const ApsaraBrandIcon(size: 15, interactive: true),
           if (note.isNotEmpty) ...[
             const SizedBox(width: 8),
             Text(note, style: AppTheme.sansStyle(size: 12, wght: 450, color: color)),

@@ -192,9 +192,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('What should Apsara call you?'), findsOneWidget);
 
-    prefsVm.updateProfile(displayName: 'Makara');
+    prefsVm.updateProfile(displayName: 'Sophea');
     await tester.pumpAndSettle();
-    expect(prefsVm.initials, 'M');
+    expect(prefsVm.initials, 'S');
 
     // Switch to Appearance & Code Theme tab and select Tokyo Night
     await tester.tap(find.text('Appearance & Code'));
@@ -207,10 +207,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefsVm.codeTheme, CodeThemeId.tokyoNight);
 
-    // Navigate back to Chat and verify personalized greeting reflects 'Makara'
+    // Navigate back to Chat and verify personalized greeting reflects 'Sophea'
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Makara'), findsWidgets);
+    expect(find.textContaining('Sophea'), findsWidgets);
   });
 
   testWidgets('seedDemo loads full multi-project threads, artifacts Preview/Code, and live ApprovalCard', (tester) async {

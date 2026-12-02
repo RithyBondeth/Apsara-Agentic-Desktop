@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../features/settings/view_models/preferences_view_model.dart';
 import '../theme/app_theme.dart';
-import '../widgets/makor_widgets.dart';
+import '../widgets/apsara_widgets.dart';
 import 'code_theme.dart';
 import 'syntax_highlighter.dart';
 

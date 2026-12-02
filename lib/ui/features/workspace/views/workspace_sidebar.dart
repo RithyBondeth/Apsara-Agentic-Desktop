@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../chat/view_models/chat_view_model.dart';
 import '../../platform/view_models/platform_view_model.dart';
 import '../../settings/view_models/preferences_view_model.dart';
