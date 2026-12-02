@@ -355,7 +355,7 @@ class _AppShellState extends State<AppShell> {
     return PlatformMenuBar(
       menus: [
         PlatformMenu(
-          label: 'Apsara',
+          label: 'Apsara Agentic',
           menus: [
             const PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.about),
             PlatformMenuItemGroup(
@@ -681,9 +681,9 @@ class _PaneTabPillState extends State<_PaneTabPill> {
             color: widget.selected
                 ? t.accent.withValues(alpha: 0.12)
                 : (_hovered && widget.enabled ? t.subtle : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(5),
             border: Border.all(
-              color: widget.selected ? t.accent.withValues(alpha: 0.32) : t.border,
+              color: widget.selected ? t.accent.withValues(alpha: 0.48) : t.border,
             ),
           ),
           child: Row(

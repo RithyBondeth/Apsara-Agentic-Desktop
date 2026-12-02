@@ -493,15 +493,15 @@ class _BrowserToolbar extends StatelessWidget {
                       hintText: 'Enter localhost:3000, URL, or search…',
                       hintStyle: AppTheme.sansStyle(size: 12.5, color: t.inkFaint),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(4),
                         borderSide: BorderSide(color: t.border),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(4),
                         borderSide: BorderSide(color: t.border),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(4),
                         borderSide: BorderSide(color: t.borderFocus),
                       ),
                     ),

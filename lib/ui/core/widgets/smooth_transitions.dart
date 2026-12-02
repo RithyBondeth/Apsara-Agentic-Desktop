@@ -121,14 +121,14 @@ class _SlidingPillSegmentedState<T> extends State<SlidingPillSegmented<T>> {
     final activeIndex = widget.items.indexOf(widget.selected).clamp(0, widget.items.length - 1);
     final pad = widget.compact ? 2.5 : 3.0;
     final itemHeight = widget.compact ? 26.0 : 30.0;
-    final thumbRadius = widget.compact ? 7.0 : 8.0;
+    final thumbRadius = widget.compact ? 3.5 : 4.0;
 
     return Container(
       padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
-        color: t.subtle.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(widget.compact ? 9 : 10.5),
-        border: Border.all(color: t.border.withValues(alpha: 0.7)),
+        color: t.subtle.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(widget.compact ? 5.0 : 6.0),
+        border: Border.all(color: t.border),
       ),
       child: Stack(
         key: _trackKey,
@@ -145,13 +145,23 @@ class _SlidingPillSegmentedState<T> extends State<SlidingPillSegmented<T>> {
                 decoration: BoxDecoration(
                   color: t.bg000,
                   borderRadius: BorderRadius.circular(thumbRadius),
+                  border: Border.all(color: t.borderStrong.withValues(alpha: 0.7)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.07),
-                      blurRadius: 6,
-                      offset: const Offset(0, 1.5),
+                      color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
                     ),
                   ],
+                ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    width: widget.compact ? 12 : 16,
+                    height: 2,
+                    margin: const EdgeInsets.only(bottom: 1),
+                    color: t.accent,
+                  ),
                 ),
               ),
             ),
@@ -224,7 +234,7 @@ class _SegmentButtonState extends State<_SegmentButton> {
             color: widget.showFallbackBg
                 ? t.bg000
                 : (!widget.active && _hovered ? t.bg000.withValues(alpha: 0.32) : Colors.transparent),
-            borderRadius: BorderRadius.circular(widget.compact ? 7 : 8),
+            borderRadius: BorderRadius.circular(widget.compact ? 3.5 : 4.0),
           ),
           alignment: Alignment.center,
           child: Row(
@@ -234,7 +244,7 @@ class _SegmentButtonState extends State<_SegmentButton> {
                 Icon(
                   widget.icon,
                   size: widget.compact ? 13 : 14,
-                  color: widget.active ? t.ink : (_hovered ? t.inkSecondary : t.inkMuted),
+                  color: widget.active ? t.accent : (_hovered ? t.inkSecondary : t.inkMuted),
                 ),
                 const SizedBox(width: 5),
               ],
@@ -262,7 +272,7 @@ class HoverLiftCard extends StatefulWidget {
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(18),
-    this.borderRadius = 16,
+    this.borderRadius = 6,
     this.selected = false,
   });
 
@@ -316,15 +326,18 @@ class _HoverLiftCardState extends State<HoverLiftCard> {
                     : (_hovered ? t.borderFocus : t.border),
               ),
               boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: isDark
-                        ? (_hovered ? 0.24 : 0.12)
-                        : (_hovered ? 0.055 : 0.025),
+                if (_hovered && interactive)
+                  BoxShadow(
+                    color: t.accent.withValues(alpha: isDark ? 0.24 : 0.16),
+                    blurRadius: 0,
+                    offset: const Offset(2.5, 2.5),
+                  )
+                else
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.025),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
-                  blurRadius: _hovered ? 14 : 8,
-                  offset: Offset(0, _hovered ? 4 : 2),
-                ),
               ],
             ),
             child: Material(

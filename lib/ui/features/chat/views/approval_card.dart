@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../domain/models/approval_request.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 
 /// Calm rounded permission prompt modeled after Claude Desktop's MCP / tool approval card.
 class ApprovalCard extends StatelessWidget {
@@ -20,13 +21,13 @@ class ApprovalCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: t.borderStrong),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: t.accent.withValues(alpha: 0.14),
+            blurRadius: 0,
+            offset: const Offset(3, 3),
           ),
         ],
       ),
@@ -35,15 +36,10 @@ class ApprovalCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: t.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: Icon(Icons.handyman_outlined, size: 15, color: t.accent),
+              const ApsaraMascot(
+                state: ApsaraMascotState.approval,
+                height: 44,
+                interactive: false,
               ),
               const SizedBox(width: 10),
               Expanded(

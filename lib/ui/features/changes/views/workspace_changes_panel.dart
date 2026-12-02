@@ -35,8 +35,8 @@ class WorkspaceChangesPanel extends StatelessWidget {
           margin: const EdgeInsets.fromLTRB(0, 10, 10, 10),
           decoration: BoxDecoration(
             color: t.card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.border),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: t.borderStrong),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.06),

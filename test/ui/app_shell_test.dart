@@ -8,6 +8,8 @@ import 'package:apsara_desktop/domain/models/platform_models.dart';
 import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
 import 'package:apsara_desktop/ui/core/code/syntax_highlighter.dart';
+import 'package:apsara_desktop/ui/core/theme/app_theme.dart';
+import 'package:apsara_desktop/ui/core/widgets/apsara_widgets.dart';
 import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
 import 'package:apsara_desktop/ui/features/chat/views/chat_view.dart';
 import 'package:apsara_desktop/ui/features/platform/view_models/platform_view_model.dart';
@@ -400,5 +402,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('REVERTED'), findsOneWidget);
     expect(find.text('Restore turn'), findsOneWidget);
+  });
+
+  testWidgets('animates all 7 Apsara mascot states cleanly and reacts to Chat/Plan/Agent modes',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: Wrap(
+            spacing: 12,
+            children: [
+              ApsaraMascot(state: ApsaraMascotState.idle, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.thinking, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.tools, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.verifying, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.approval, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.success, allowRepeatInTest: true),
+              ApsaraMascot(state: ApsaraMascotState.error, allowRepeatInTest: true),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(ApsaraMascot), findsNWidgets(7));
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(transportFactory: (ws) async => MockEngineTransport(workspace: ws)),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<ApsaraMascot>(find.byType(ApsaraMascot)).state, ApsaraMascotState.idle);
+
+    await tester.tap(find.text('Plan'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ApsaraMascot>(find.byType(ApsaraMascot)).state, ApsaraMascotState.thinking);
+
+    await tester.tap(find.text('Agent'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ApsaraMascot>(find.byType(ApsaraMascot)).state, ApsaraMascotState.tools);
   });
 }

@@ -706,22 +706,18 @@ class WorkspaceSession {
                 Row(
                   children: [
                     Expanded(
-                      child: SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      child: ApsaraSwitchRow(
                         dense: true,
-                        activeTrackColor: t.accent,
-                        title: Text('Show line numbers', style: AppTheme.sansStyle(size: 13, wght: 490, color: t.ink)),
+                        title: 'Show line numbers',
                         value: preferences.showLineNumbers,
                         onChanged: preferences.setShowLineNumbers,
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 24),
                     Expanded(
-                      child: SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      child: ApsaraSwitchRow(
                         dense: true,
-                        activeTrackColor: t.accent,
-                        title: Text('Wrap long lines', style: AppTheme.sansStyle(size: 13, wght: 490, color: t.ink)),
+                        title: 'Wrap long lines',
                         value: preferences.wrapCodeLines,
                         onChanged: preferences.setWrapCodeLines,
                       ),
@@ -1053,29 +1049,23 @@ class _PermissionsTab extends StatelessWidget {
               style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
             ),
             const SizedBox(height: 18),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              activeTrackColor: t.accent,
-              title: Text('Enable Remote Phone tunnel', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
-              subtitle: Text('Allow paired phones to observe turns over E2EE relay', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+            ApsaraSwitchRow(
+              title: 'Enable Remote Phone tunnel',
+              subtitle: 'Allow paired phones to observe turns over E2EE relay',
               value: platform.remoteRelayActive,
               onChanged: platform.setRemoteRelayActive,
             ),
             Divider(color: t.border),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              activeTrackColor: t.accent,
-              title: Text('Forward approvals to paired phone', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
-              subtitle: Text('Approve or deny file writes from iOS/Android notifications', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+            ApsaraSwitchRow(
+              title: 'Forward approvals to paired phone',
+              subtitle: 'Approve or deny file writes from iOS/Android notifications',
               value: platform.mobilePushApprovals,
               onChanged: platform.setMobilePushApprovals,
             ),
             Divider(color: t.border),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              activeTrackColor: t.accent,
-              title: Text('Allow remote verification commands', style: AppTheme.sansStyle(size: 13.5, wght: 510, color: t.ink)),
-              subtitle: Text('Permit allowlisted test/lint commands initiated remotely', style: AppTheme.sansStyle(size: 12, color: t.inkFaint)),
+            ApsaraSwitchRow(
+              title: 'Allow remote verification commands',
+              subtitle: 'Permit allowlisted test/lint commands initiated remotely',
               value: platform.allowRemoteTerminal,
               onChanged: platform.setAllowRemoteTerminal,
             ),

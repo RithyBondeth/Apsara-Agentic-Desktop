@@ -14,7 +14,7 @@ Future<void> main() async {
   await windowManager.ensureInitialized();
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
-      title: 'Apsara',
+      title: 'Apsara Agentic',
       size: Size(1200, 800),
       minimumSize: Size(820, 560),
       center: true,

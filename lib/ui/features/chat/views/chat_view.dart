@@ -404,8 +404,13 @@ class _TopWindowBar extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: changesVm.paneOpen
                                   ? t.accent.withValues(alpha: 0.14)
-                                  : t.subtle.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(999),
+                                  : t.subtle.withValues(alpha: 0.62),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: changesVm.paneOpen
+                                    ? t.accent.withValues(alpha: 0.45)
+                                    : t.border,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -454,8 +459,13 @@ class _TopWindowBar extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: browser.splitPaneOpen
                                   ? t.accent.withValues(alpha: 0.14)
-                                  : t.subtle.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(999),
+                                  : t.subtle.withValues(alpha: 0.62),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: browser.splitPaneOpen
+                                    ? t.accent.withValues(alpha: 0.45)
+                                    : t.border,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -496,8 +506,13 @@ class _TopWindowBar extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: onlinePhones > 0
                                     ? t.success.withValues(alpha: 0.11)
-                                    : t.subtle.withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(999),
+                                    : t.subtle.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: onlinePhones > 0
+                                      ? t.success.withValues(alpha: 0.35)
+                                      : t.border,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -532,21 +547,18 @@ class _TopWindowBar extends StatelessWidget {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                             decoration: BoxDecoration(
-                              color: t.subtle.withValues(alpha: 0.6),
-                              borderRadius: BorderRadius.circular(999),
+                              color: t.subtle.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: t.border),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 6.5,
-                                  height: 6.5,
-                                  decoration: BoxDecoration(
-                                    color: workspaces.status == ConnectionStatus.connected
-                                        ? t.success
-                                        : t.inkFaint,
-                                    shape: BoxShape.circle,
-                                  ),
+                                PixelStatusLed(
+                                  color: workspaces.status == ConnectionStatus.connected
+                                      ? t.success
+                                      : t.inkFaint,
+                                  size: 6,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
@@ -571,8 +583,8 @@ class _TopWindowBar extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                               decoration: BoxDecoration(
                                 color: t.card,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: t.border),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(color: t.borderStrong),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -649,8 +661,9 @@ class _ClaudeHomeView extends StatelessWidget {
     final prefs = context.watch<PreferencesViewModel>();
     final hasWorkspace = workspaces.current != null;
 
-    return Center(
-      child: SingleChildScrollView(
+    return InteractivePixelAsciiCanvas(
+      child: Center(
+        child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(28, 8, 28, 56),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 690),
@@ -680,11 +693,15 @@ class _ClaudeHomeView extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Image.asset(
-                      'assets/brand/mascot.png',
-                      width: 38,
-                      height: 51,
-                      excludeFromSemantics: true,
+                    ApsaraMascot(
+                      state: workspaces.status == ConnectionStatus.connecting
+                          ? ApsaraMascotState.verifying
+                          : switch (chat.executionMode) {
+                              AgentExecutionMode.chat => ApsaraMascotState.idle,
+                              AgentExecutionMode.plan => ApsaraMascotState.thinking,
+                              AgentExecutionMode.agent => ApsaraMascotState.tools,
+                            },
+                      height: 54,
                     ),
                     const SizedBox(width: 14),
                     Flexible(
@@ -765,6 +782,7 @@ class _ClaudeHomeView extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -785,13 +803,13 @@ class _ConnectionErrorState extends StatelessWidget {
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: t.card,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: t.border),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: t.borderStrong),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.cloud_off_rounded, size: 32, color: t.danger),
+                const ApsaraMascot(state: ApsaraMascotState.error, height: 64),
                 const SizedBox(height: 12),
                 Text(
                   'Couldn’t connect to the local engine',

@@ -79,7 +79,7 @@ class ApsaraApp extends StatelessWidget {
         builder: (context, prefs, _) {
           AppTheme.activeFontStyle = prefs.fontStyle;
           return MaterialApp(
-            title: 'Apsara',
+            title: 'Apsara Agentic',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
