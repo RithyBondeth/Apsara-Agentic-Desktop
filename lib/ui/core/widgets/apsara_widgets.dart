@@ -1,156 +1,86 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 
-/// Claude's signature starburst emblem:
-/// - Plays an organic bloom settle when mounted and gently rotates on hover.
-/// - When [spinning] is true (thinking / streaming), performs Claude's rhythmic
-///   stepped rotation + ray-breathing animation.
-class ApsaraSparkIcon extends StatefulWidget {
-  const ApsaraSparkIcon({
+/// The Apsara app icon, with optional motion for activity and hover.
+class ApsaraBrandIcon extends StatefulWidget {
+  const ApsaraBrandIcon({
     super.key,
     this.size = 24,
-    this.color,
     this.spinning = false,
     this.interactive = false,
   });
 
   final double size;
-  final Color? color;
   final bool spinning;
   final bool interactive;
 
   @override
-  State<ApsaraSparkIcon> createState() => _ApsaraSparkIconState();
+  State<ApsaraBrandIcon> createState() => _ApsaraBrandIconState();
 }
 
-class _ApsaraSparkIconState extends State<ApsaraSparkIcon> with TickerProviderStateMixin {
-  late final AnimationController _spinController = AnimationController(
+class _ApsaraBrandIconState extends State<ApsaraBrandIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  );
-  late final AnimationController _bloomController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
+    duration: const Duration(milliseconds: 700),
   );
   bool _hovered = false;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_bloomController.forward());
-    if (widget.spinning) {
-      unawaited(_spinController.repeat());
-    }
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateMotion();
   }
 
   @override
-  void didUpdateWidget(ApsaraSparkIcon oldWidget) {
+  void didUpdateWidget(ApsaraBrandIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.spinning && !_spinController.isAnimating) {
-      unawaited(_spinController.repeat());
-    } else if (!widget.spinning && _spinController.isAnimating) {
-      _spinController.stop();
-      unawaited(_spinController.animateTo(0, duration: ClaudeMotion.medium, curve: ClaudeMotion.springOut));
+    _updateMotion();
+  }
+
+  void _updateMotion() {
+    if (widget.spinning && !MediaQuery.disableAnimationsOf(context)) {
+      if (!_pulse.isAnimating) unawaited(_pulse.repeat(reverse: true));
+    } else {
+      _pulse.reset();
     }
   }
 
   @override
   void dispose() {
-    _spinController.dispose();
-    _bloomController.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.color ?? context.tokens.accent;
-    final core = AnimatedBuilder(
-      animation: Listenable.merge([_spinController, _bloomController]),
-      builder: (context, _) {
-        final bloom = ClaudeMotion.springOut.transform(_bloomController.value);
-        final t = _spinController.value;
-        // Fluid continuous rotation + subtle ray pulse when thinking
-        final angle = widget.spinning ? (t * 2 * math.pi) : (_hovered ? math.pi / 7 : 0.0);
-        final pulse = widget.spinning ? (0.90 + 0.10 * math.sin(t * 2 * math.pi)) : 1.0;
-
-        return AnimatedRotation(
-          turns: widget.spinning ? 0 : (_hovered ? 0.08 : 0),
-          duration: ClaudeMotion.medium,
-          curve: ClaudeMotion.springOut,
-          child: Transform.scale(
-            scale: bloom,
-            child: SizedBox(
-              width: widget.size,
-              height: widget.size,
-              child: CustomPaint(
-                painter: _SparkPainter(
-                  color: c,
-                  rotation: widget.spinning ? angle : 0,
-                  rayPulse: pulse,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    final motionDisabled = MediaQuery.disableAnimationsOf(context);
+    final icon = AnimatedScale(
+      scale: _hovered && !motionDisabled ? 1.08 : 1.0,
+      duration: ClaudeMotion.medium,
+      child: FadeTransition(
+        opacity: _pulse.drive(Tween(begin: 1.0, end: 0.55)),
+        child: Image.asset(
+          'assets/brand/app-icon.png',
+          width: widget.size,
+          height: widget.size,
+          excludeFromSemantics: true,
+        ),
+      ),
     );
 
-    if (!widget.interactive) return core;
+    if (!widget.interactive) return icon;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: core,
+      child: icon,
     );
   }
-}
-
-class _SparkPainter extends CustomPainter {
-  const _SparkPainter({
-    required this.color,
-    required this.rotation,
-    required this.rayPulse,
-  });
-
-  final Color color;
-  final double rotation;
-  final double rayPulse;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final outer = size.width * 0.46 * rayPulse;
-    final inner = size.width * 0.12;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = size.width * 0.092;
-
-    const rays = 12;
-    for (var i = 0; i < rays; i++) {
-      final angle = rotation + (i * 2 * math.pi / rays) - math.pi / 2;
-      final variance = switch (i % 3) {
-        0 => 1.0,
-        1 => 0.76,
-        _ => 0.88,
-      };
-      final r = outer * variance;
-      final p1 = Offset(center.dx + math.cos(angle) * inner, center.dy + math.sin(angle) * inner);
-      final p2 = Offset(center.dx + math.cos(angle) * r, center.dy + math.sin(angle) * r);
-      canvas.drawLine(p1, p2, paint);
-    }
-    canvas.drawCircle(center, size.width * 0.115, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_SparkPainter old) =>
-      old.color != color || old.rotation != rotation || old.rayPulse != rayPulse;
 }
 
 /// Crisp GPU-composited fade + micro-glide entrance used on greetings, cards, and new turns.

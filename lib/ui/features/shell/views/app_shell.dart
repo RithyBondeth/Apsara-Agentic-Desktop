@@ -8,7 +8,7 @@ import '../../../../data/repositories/engine_repository.dart';
 import '../../../../domain/models/platform_models.dart';
 import '../../../../main_config.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../automations/views/automations_view.dart';
 import '../../browser/view_models/browser_view_model.dart';

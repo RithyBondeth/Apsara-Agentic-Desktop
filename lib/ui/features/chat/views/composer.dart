@@ -13,7 +13,7 @@ import '../../../../domain/models/engine_info.dart';
 import '../../../../domain/models/platform_models.dart';
 import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../view_models/chat_view_model.dart';
 
 typedef PromptSubmitCallback = void Function(String text, List<PromptAttachment> attachments);

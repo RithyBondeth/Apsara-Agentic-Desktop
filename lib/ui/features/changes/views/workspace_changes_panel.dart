@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../chat/view_models/chat_view_model.dart';
 import '../view_models/workspace_changes_view_model.dart';

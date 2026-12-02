@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../domain/models/platform_models.dart';
 import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../browser/view_models/browser_view_model.dart';
 import '../../changes/view_models/workspace_changes_view_model.dart';
@@ -605,7 +605,7 @@ class _TopWindowBar extends StatelessWidget {
 }
 
 /// Signature Claude Desktop + Antigravity empty state:
-/// Sliding `Chat | Plan | Agent` mode pill -> Starburst + warm variable serif greeting
+/// Sliding `Chat | Plan | Agent` mode pill -> Apsara artwork and a warm variable serif greeting
 /// -> Centered Composer -> Quick action pills.
 class _ClaudeHomeView extends StatelessWidget {
   const _ClaudeHomeView({
@@ -680,7 +680,12 @@ class _ClaudeHomeView extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const ApsaraSparkIcon(size: 34, interactive: true),
+                    Image.asset(
+                      'assets/brand/mascot.png',
+                      width: 38,
+                      height: 51,
+                      excludeFromSemantics: true,
+                    ),
                     const SizedBox(width: 14),
                     Flexible(
                       child: Text(

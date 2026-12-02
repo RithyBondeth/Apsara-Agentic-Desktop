@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 
 Future<void> showShortcutsSheetDialog(BuildContext context) {
   return showDialog<void>(
@@ -70,7 +70,7 @@ class _ShortcutsSheetDialog extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(22, 18, 14, 14),
               child: Row(
                 children: [
-                  const ApsaraSparkIcon(size: 18),
+                  const ApsaraBrandIcon(size: 18),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
@@ -19,6 +21,9 @@ Future<void> main() async {
       titleBarStyle: TitleBarStyle.hidden,
     ),
     () async {
+      if (Platform.isLinux) {
+        await windowManager.setIcon('assets/brand/app-icon.png');
+      }
       await windowManager.show();
       await windowManager.focus();
     },

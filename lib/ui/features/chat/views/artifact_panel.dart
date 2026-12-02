@@ -7,7 +7,7 @@ import '../../../../domain/models/platform_models.dart';
 import '../../../core/code/code_theme.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/makor_widgets.dart';
+import '../../../core/widgets/apsara_widgets.dart';
 import '../../browser/view_models/browser_view_model.dart';
 import '../../platform/view_models/platform_view_model.dart';
 import '../../settings/view_models/preferences_view_model.dart';
