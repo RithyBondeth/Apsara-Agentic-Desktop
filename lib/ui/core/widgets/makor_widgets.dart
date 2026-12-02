@@ -531,11 +531,17 @@ class WindowDragArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: (_) => _startDrag(),
-      onDoubleTap: _toggleZoom,
-      child: child,
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) => _startDrag(),
+            onDoubleTap: _toggleZoom,
+          ),
+        ),
+        child,
+      ],
     );
   }
 }

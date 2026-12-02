@@ -27,7 +27,7 @@ jobs:
         run: flutter analyze
 
       - name: Run unit and widget tests
-        run: flutter test
+        run: flutter test -r expanded
 
       - name: Build macOS debug bundle
         run: flutter build macos --debug
