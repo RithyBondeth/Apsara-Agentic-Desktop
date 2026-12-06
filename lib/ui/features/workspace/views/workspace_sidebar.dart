@@ -55,7 +55,11 @@ class CollapsedSidebarRail extends StatelessWidget {
                 message: 'Apsara Agentic',
                 child: GestureDetector(
                   onTap: () => platform.setSection(NavSection.chat),
-                  child: const ApsaraBrandIcon(size: 26, interactive: true),
+                  child: ApsaraBrandIcon(
+                    size: 26,
+                    interactive: true,
+                    spinning: chat.isRunning,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -213,7 +217,11 @@ class WorkspaceSidebar extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const ApsaraBrandIcon(size: 21, interactive: true),
+                                  ApsaraBrandIcon(
+                                    size: 21,
+                                    interactive: true,
+                                    spinning: chat.isRunning,
+                                  ),
                                   const SizedBox(width: 7),
                                   Flexible(
                                     child: Text.rich(
@@ -866,7 +874,11 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
+    final (initials, avatarColor, displayName, codeThemeLabel) =
+        context.select<PreferencesViewModel, (String, Color, String, String)>(
+      (p) => (p.initials, p.avatarColor, p.displayName, p.codeTheme.label),
+    );
+    final prefs = context.read<PreferencesViewModel>();
 
     return PopupMenuButton<String>(
       tooltip: 'Profile, code theme & settings',
@@ -974,8 +986,8 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
         onExit: (_) => setState(() => _hovered = false),
         child: widget.compact
             ? UserAvatarBadge(
-                initials: prefs.initials,
-                backgroundColor: prefs.avatarColor,
+                initials: initials,
+                backgroundColor: avatarColor,
                 size: 28,
               )
             : AnimatedContainer(
@@ -983,13 +995,13 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
                   color: _hovered ? t.subtle.withValues(alpha: 0.75) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(ApsaraRadius.md),
                 ),
                 child: Row(
                   children: [
                     UserAvatarBadge(
-                      initials: prefs.initials,
-                      backgroundColor: prefs.avatarColor,
+                      initials: initials,
+                      backgroundColor: avatarColor,
                       size: 28,
                     ),
                     const SizedBox(width: 10),
@@ -998,12 +1010,12 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            prefs.displayName.isEmpty ? 'Operator' : prefs.displayName,
+                            displayName.isEmpty ? 'Operator' : displayName,
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.sansStyle(size: 13, wght: 520, color: t.ink, height: 1.2),
                           ),
                           Text(
-                            '${prefs.codeTheme.label} · BYOK',
+                            '$codeThemeLabel · BYOK',
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.sansStyle(size: 11.2, wght: 410, color: t.inkFaint, height: 1.2),
                           ),

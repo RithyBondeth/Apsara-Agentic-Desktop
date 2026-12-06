@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../../../../data/repositories/engine_repository.dart';
+import '../../../../data/repositories/settings_repository.dart';
 import '../../../../domain/models/agent_event.dart';
 import '../../../../domain/models/approval_request.dart';
 import '../../../../domain/models/artifact_item.dart';
@@ -56,17 +58,41 @@ class ConversationThread {
   DateTime updatedAt;
   bool starred;
   final List<ChatMessage> messages;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'updatedAt': updatedAt.toIso8601String(),
+        'starred': starred,
+        'messages': [
+          for (final m in messages)
+            if (m.role == MessageRole.user || !m.isStreaming) m.toJson(),
+        ],
+      };
+
+  static ConversationThread fromJson(Map<String, dynamic> json) => ConversationThread(
+        id: json['id'] as String? ?? 'thread-${DateTime.now().microsecondsSinceEpoch}',
+        title: json['title'] as String? ?? 'Untitled chat',
+        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
+        starred: json['starred'] as bool? ?? false,
+        messages: [
+          for (final raw in (json['messages'] as List? ?? const []))
+            if (raw is Map<String, dynamic>) ChatMessage.fromJson(raw),
+        ],
+      );
 }
 
-/// Conversation state, per-workspace thread history, composer modes, and active Artifact pane.
+/// Conversation state, per-workspace thread history, composer modes, persistence,
+/// conversation branching, Markdown export, and active Artifact pane.
 class ChatViewModel extends ChangeNotifier {
-  ChatViewModel({required this._engine}) {
+  ChatViewModel({required this._engine, this._settings}) {
     _engine.setApprovalHandler(_requestApproval);
   }
 
   static const _defaultBucket = '__default__';
 
   final EngineRepository _engine;
+  final SettingsRepository? _settings;
   final Map<String, List<ConversationThread>> _threadsByWorkspace = {};
   final Map<String, ApprovalRequest> _demoApprovalsByThread = {};
   String _currentBucket = _defaultBucket;
@@ -92,6 +118,10 @@ class ChatViewModel extends ChangeNotifier {
   int _counter = 0;
   int _composerFocusTick = 0;
   bool _disposed = false;
+  List<ArtifactItem>? _cachedArtifacts;
+  Timer? _streamFlushTimer;
+  Timer? _saveDebounceTimer;
+  DateTime? _turnStartedAt;
 
   int get composerFocusTick => _composerFocusTick;
 
@@ -138,12 +168,18 @@ class ChatViewModel extends ChangeNotifier {
   int get enabledConnectorCount => _connectors.where((c) => c.enabled).length;
   ArtifactItem? get activeArtifact => _activeArtifact;
 
-  /// All artifacts generated across the active conversation.
-  List<ArtifactItem> get threadArtifacts => [
-        for (final m in messages)
-          if (m.role == MessageRole.assistant && m.text.isNotEmpty)
-            ...ArtifactItem.extractFromMarkdown(m.id, m.text),
-      ];
+  /// All artifacts generated across the active conversation (cached per state version).
+  List<ArtifactItem> get threadArtifacts {
+    final cached = _cachedArtifacts;
+    if (cached != null) return cached;
+    final computed = List<ArtifactItem>.unmodifiable([
+      for (final m in _activeThread?.messages ?? const <ChatMessage>[])
+        if (m.role == MessageRole.assistant && m.text.isNotEmpty)
+          ...ArtifactItem.extractFromMarkdown(m.id, m.text),
+    ]);
+    _cachedArtifacts = computed;
+    return computed;
+  }
 
   static String _newSessionId() => 'session-${DateTime.now().microsecondsSinceEpoch}';
 
@@ -251,20 +287,29 @@ class ChatViewModel extends ChangeNotifier {
         : '$effectiveText\n\n[Attached files: ${attachments.map((a) => a.path).join(", ")}]';
 
     try {
+      _turnStartedAt = DateTime.now();
       final (turnId, events) = await _engine.startTurn(sessionId: thread.id, text: wirePrompt);
       _activeTurnId = turnId;
       final boundThread = thread;
       _turnSub = events.listen(
         (event) {
           if (event is ThinkingDelta && !_extendedThinking) return;
-          final updated = boundThread.messages[assistantIndex].apply(event);
+          var updated = boundThread.messages[assistantIndex].apply(event);
+          if (event is TurnDone && _turnStartedAt != null) {
+            final elapsed = DateTime.now().difference(_turnStartedAt!).inMilliseconds;
+            updated = updated.copyWith(elapsedMs: elapsed > 0 ? elapsed : 1);
+          }
           boundThread.messages[assistantIndex] = updated;
           if (_activeArtifact != null && _activeArtifact!.id.startsWith('${updated.id}-art-')) {
             final refreshed = ArtifactItem.extractFromMarkdown(updated.id, updated.text);
             final match = refreshed.where((a) => a.id == _activeArtifact!.id).firstOrNull;
             if (match != null) _activeArtifact = match;
           }
-          _notify();
+          if (event is TextDelta || event is ThinkingDelta) {
+            _scheduleStreamNotify();
+          } else {
+            _notify();
+          }
         },
         onDone: _endTurn,
       );
@@ -391,6 +436,7 @@ class ChatViewModel extends ChangeNotifier {
       for (final thread in list) {
         if (thread.id == id) {
           thread.starred = !thread.starred;
+          _scheduleSave();
           _notify();
           return;
         }
@@ -405,6 +451,7 @@ class ChatViewModel extends ChangeNotifier {
       for (final thread in list) {
         if (thread.id == id) {
           thread.title = trimmed;
+          _scheduleSave();
           _notify();
           return;
         }
@@ -423,7 +470,144 @@ class ChatViewModel extends ChangeNotifier {
       _activeArtifact = null;
       _draftSessionId = _newSessionId();
     }
+    _scheduleSave();
     _notify();
+  }
+
+  /// Branches the active thread up through [messageId] into a new independent thread.
+  ConversationThread? forkFromMessage(String messageId) {
+    final source = _activeThread;
+    if (isRunning || source == null) return null;
+    final idx = source.messages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return null;
+
+    final baseTitle = source.title.replaceFirst(RegExp(r'\s*\(Branch\)$'), '');
+    final branched = ConversationThread(
+      id: _newSessionId(),
+      title: '$baseTitle (Branch)',
+      updatedAt: DateTime.now(),
+      messages: [
+        for (var i = 0; i <= idx; i++) source.messages[i],
+      ],
+    );
+    _threads.insert(0, branched);
+    _activeThread = branched;
+    _activeArtifact = null;
+    _scheduleSave();
+    _notify();
+    return branched;
+  }
+
+  /// Exports the active conversation thread as clean, publication-ready Markdown.
+  String exportActiveThreadMarkdown() {
+    final thread = _activeThread;
+    if (thread == null || thread.messages.isEmpty) return '';
+    final buf = StringBuffer()
+      ..writeln('# ${thread.title}')
+      ..writeln()
+      ..writeln('> Exported from Apsara Agentic Desktop · ${thread.updatedAt.toIso8601String()}')
+      ..writeln();
+
+    for (final msg in thread.messages) {
+      if (msg.role == MessageRole.user) {
+        buf
+          ..writeln('## User')
+          ..writeln();
+        if (msg.attachments.isNotEmpty) {
+          buf
+            ..writeln('_Attachments: ${msg.attachments.map((a) => '`${a.name}`').join(', ')}_')
+            ..writeln();
+        }
+        buf
+          ..writeln(msg.text.trim())
+          ..writeln();
+      } else {
+        buf
+          ..writeln('## Apsara')
+          ..writeln();
+        if (msg.thinking.trim().isNotEmpty) {
+          buf
+            ..writeln('<details><summary>Thought process</summary>')
+            ..writeln()
+            ..writeln(msg.thinking.trim())
+            ..writeln()
+            ..writeln('</details>')
+            ..writeln();
+        }
+        if (msg.tools.isNotEmpty) {
+          buf.writeln('**Tools used:**');
+          for (final tool in msg.tools) {
+            buf.writeln('- `${tool.name}` — ${tool.result ?? tool.summary}');
+          }
+          buf.writeln();
+        }
+        if (msg.text.trim().isNotEmpty) {
+          buf
+            ..writeln(msg.text.trim())
+            ..writeln();
+        }
+      }
+      buf
+        ..writeln('---')
+        ..writeln();
+    }
+    return buf.toString().trimRight();
+  }
+
+  /// Restores previously saved threads from local [SettingsRepository] storage.
+  Future<void> loadSavedThreads() async {
+    final repo = _settings;
+    if (repo == null) return;
+    try {
+      final raw = await repo.savedThreadsJson();
+      if (raw == null || raw.isEmpty || _disposed) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      var restoredAny = false;
+      for (final entry in decoded.entries) {
+        if (entry.value is! List) continue;
+        final bucket = _threadsByWorkspace.putIfAbsent(entry.key, () => <ConversationThread>[]);
+        final existingIds = {for (final t in bucket) t.id};
+        for (final item in entry.value as List) {
+          if (item is! Map<String, dynamic>) continue;
+          final thread = ConversationThread.fromJson(item);
+          if (!existingIds.contains(thread.id) && thread.messages.isNotEmpty) {
+            bucket.insert(0, thread);
+            existingIds.add(thread.id);
+            restoredAny = true;
+          }
+        }
+      }
+      if (restoredAny) _notify();
+    } catch (_) {
+      // Ignore corrupt persisted snapshots cleanly.
+    }
+  }
+
+  void _scheduleSave() {
+    if (_settings == null || _disposed) return;
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = Timer(const Duration(milliseconds: 350), _persistThreads);
+  }
+
+  Future<void> _persistThreads() async {
+    final repo = _settings;
+    if (repo == null || _disposed) return;
+    try {
+      final payload = <String, dynamic>{};
+      for (final entry in _threadsByWorkspace.entries) {
+        final nonEmpty = [
+          for (final t in entry.value)
+            if (t.messages.isNotEmpty && !t.id.startsWith('demo-')) t.toJson(),
+        ];
+        if (nonEmpty.isNotEmpty) {
+          payload[entry.key] = nonEmpty.take(30).toList();
+        }
+      }
+      await repo.setSavedThreadsJson(jsonEncode(payload));
+    } catch (_) {
+      // Best-effort local persistence.
+    }
   }
 
   List<ConversationThread> searchThreads(String query) {
@@ -472,20 +656,37 @@ class ChatViewModel extends ChangeNotifier {
   void _endTurn() {
     _activeTurnId = null;
     _turnSub = null;
+    _turnStartedAt = null;
     final prev = _approvalCompleter;
     if (prev != null && !prev.isCompleted) prev.complete(ApprovalDecision.deny);
     _approvalCompleter = null;
     _pendingApproval = null;
+    _scheduleSave();
     _notify();
   }
 
+  void _scheduleStreamNotify() {
+    _cachedArtifacts = null;
+    if (_disposed || _streamFlushTimer != null) return;
+    // Coalesce high-frequency token deltas to ~60fps frame cadence.
+    _streamFlushTimer = Timer(const Duration(milliseconds: 16), () {
+      _streamFlushTimer = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
   void _notify() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+    _cachedArtifacts = null;
     if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _streamFlushTimer?.cancel();
+    _saveDebounceTimer?.cancel();
     unawaited(_turnSub?.cancel());
     super.dispose();
   }

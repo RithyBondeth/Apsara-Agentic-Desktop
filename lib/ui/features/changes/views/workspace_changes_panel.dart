@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
 
 import '../../../../domain/models/workspace_changes.dart';
+import '../../../core/code/code_theme.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
 import '../../chat/view_models/chat_view_model.dart';
+import '../../settings/view_models/preferences_view_model.dart';
 import '../view_models/workspace_changes_view_model.dart';
 
 /// Right-hand split-pane inspector for Working-Tree Git Diffs & Turn Checkpoints (`⌘⇧D`).
@@ -201,7 +204,15 @@ class WorkspaceChangesPanel extends StatelessWidget {
   }
 }
 
-class _WorkingTreeDiffBody extends StatelessWidget {
+enum _DiffDisplayMode {
+  unified('Unified'),
+  split('Split');
+
+  const _DiffDisplayMode(this.label);
+  final String label;
+}
+
+class _WorkingTreeDiffBody extends StatefulWidget {
   const _WorkingTreeDiffBody({
     super.key,
     required this.changes,
@@ -218,14 +229,34 @@ class _WorkingTreeDiffBody extends StatelessWidget {
   final VoidCallback? onReviewInChat;
 
   @override
+  State<_WorkingTreeDiffBody> createState() => _WorkingTreeDiffBodyState();
+}
+
+class _WorkingTreeDiffBodyState extends State<_WorkingTreeDiffBody> {
+  final _filterController = TextEditingController();
+  _DiffDisplayMode _diffMode = _DiffDisplayMode.unified;
+
+  @override
+  void initState() {
+    super.initState();
+    _filterController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _filterController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (changes.isEmpty) {
+    if (widget.changes.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle_outline_rounded, size: 32, color: t.success),
+            const ApsaraMascot(state: ApsaraMascotState.success, height: 56, interactive: false),
             const SizedBox(height: 10),
             Text(
               'Working tree clean',
@@ -241,140 +272,407 @@ class _WorkingTreeDiffBody extends StatelessWidget {
       );
     }
 
+    final query = _filterController.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? widget.changes
+        : [
+            for (final c in widget.changes)
+              if (c.path.toLowerCase().contains(query)) c,
+          ];
+    final selected = widget.selected;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.changes.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              decoration: BoxDecoration(
+                color: t.canvas,
+                borderRadius: BorderRadius.circular(ApsaraRadius.sm),
+                border: Border.all(color: t.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.filter_list_rounded, size: 13.5, color: t.inkFaint),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: TextField(
+                      controller: _filterController,
+                      style: AppTheme.sansStyle(size: 12, wght: 430, color: t.ink),
+                      decoration: InputDecoration(
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: 'Filter ${widget.changes.length} changed files…',
+                        hintStyle: AppTheme.sansStyle(size: 12, wght: 410, color: t.inkFaint),
+                      ),
+                    ),
+                  ),
+                  if (query.isNotEmpty)
+                    GestureDetector(
+                      onTap: _filterController.clear,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Icon(Icons.close_rounded, size: 13.5, color: t.inkFaint),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         // Changed files list
         ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 165),
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(8),
-            itemCount: changes.length,
-            itemBuilder: (context, i) {
-              final item = changes[i];
-              final isSelected = item.path == selected?.path;
-              final badgeColor = switch (item.kind) {
-                GitChangeKind.added => t.success,
-                GitChangeKind.deleted => t.danger,
-                GitChangeKind.modified => t.accent,
-                GitChangeKind.untracked => t.thinkingAccent,
-              };
+          constraints: const BoxConstraints(maxHeight: 160),
+          child: filtered.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+                  child: Text(
+                    'No modified files match "$query".',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.sansStyle(size: 12, color: t.inkFaint),
+                  ),
+                )
+              : ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(8),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, i) {
+                    final item = filtered[i];
+                    final isSelected = item.path == selected?.path;
+                    final badgeColor = switch (item.kind) {
+                      GitChangeKind.added => t.success,
+                      GitChangeKind.deleted => t.danger,
+                      GitChangeKind.modified => t.accent,
+                      GitChangeKind.untracked => t.thinkingAccent,
+                    };
 
-              return GestureDetector(
-                onTap: () => onSelect(item.path),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 2),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
-                    decoration: BoxDecoration(
-                      color: isSelected ? t.subtle : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 19,
-                          height: 19,
+                    return GestureDetector(
+                      onTap: () => widget.onSelect(item.path),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
                           decoration: BoxDecoration(
-                            color: badgeColor.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(5),
+                            color: isSelected ? t.subtle : Colors.transparent,
+                            borderRadius: BorderRadius.circular(ApsaraRadius.sm),
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            item.kind.badge,
-                            style: AppTheme.monoStyle(size: 10.5, wght: 650, color: badgeColor),
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              Text(
-                                p.basename(item.path),
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.sansStyle(
-                                  size: 12.5,
-                                  wght: isSelected ? 550 : 450,
-                                  color: t.ink,
-                                  height: 1.2,
+                              Container(
+                                width: 19,
+                                height: 19,
+                                decoration: BoxDecoration(
+                                  color: badgeColor.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(ApsaraRadius.xs),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  item.kind.badge,
+                                  style: AppTheme.monoStyle(size: 10.5, wght: 650, color: badgeColor),
+                                ),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p.basename(item.path),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTheme.sansStyle(
+                                        size: 12.5,
+                                        wght: isSelected ? 550 : 450,
+                                        color: t.ink,
+                                        height: 1.2,
+                                      ),
+                                    ),
+                                    Text(
+                                      item.path,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTheme.monoStyle(size: 10.5, color: t.inkFaint, height: 1.2),
+                                    ),
+                                  ],
                                 ),
                               ),
                               Text(
-                                item.path,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.monoStyle(size: 10.5, color: t.inkFaint, height: 1.2),
+                                '+${item.additions}',
+                                style: AppTheme.monoStyle(size: 11, wght: 550, color: t.success),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '-${item.deletions}',
+                                style: AppTheme.monoStyle(size: 11, wght: 550, color: t.danger),
+                              ),
+                              const SizedBox(width: 4),
+                              ChromeIconButton(
+                                icon: Icons.undo_rounded,
+                                size: 14.5,
+                                tooltip: 'Discard file changes',
+                                onPressed: () => widget.onDiscard(item.path),
                               ),
                             ],
                           ),
                         ),
-                        Text(
-                          '+${item.additions}',
-                          style: AppTheme.monoStyle(size: 11, wght: 550, color: t.success),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '-${item.deletions}',
-                          style: AppTheme.monoStyle(size: 11, wght: 550, color: t.danger),
-                        ),
-                        const SizedBox(width: 4),
-                        ChromeIconButton(
-                          icon: Icons.undo_rounded,
-                          size: 14.5,
-                          tooltip: 'Discard file changes',
-                          onPressed: () => onDiscard(item.path),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
         Divider(color: t.border, height: 1),
         if (selected != null) ...[
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             color: t.sidebar.withValues(alpha: 0.5),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    selected!.path,
+                    selected.path,
                     overflow: TextOverflow.ellipsis,
                     style: AppTheme.monoStyle(size: 11.5, wght: 500, color: t.inkSecondary),
                   ),
                 ),
+                const SizedBox(width: 6),
+                SlidingPillSegmented<_DiffDisplayMode>(
+                  items: _DiffDisplayMode.values,
+                  selected: _diffMode,
+                  compact: true,
+                  labelBuilder: (m) => m.label,
+                  onChanged: (m) => setState(() => _diffMode = m),
+                ),
+                const SizedBox(width: 6),
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     minimumSize: Size.zero,
                     foregroundColor: t.accent,
                   ),
-                  onPressed: onReviewInChat,
+                  onPressed: widget.onReviewInChat,
                   icon: const Icon(Icons.chat_outlined, size: 13),
-                  label: const Text('Review in Chat'),
+                  label: const Text('Review'),
                 ),
-                CopyIconButton(textToCopy: selected!.diff, size: 13.5),
+                CopyIconButton(textToCopy: selected.diff, size: 13.5),
               ],
             ),
           ),
           Divider(color: t.border, height: 1),
           Expanded(
-            child: SingleChildScrollView(
-              child: SyntaxCodeBlock(
-                code: selected!.diff,
-                language: 'diff',
-                showHeader: false,
-                borderless: true,
-              ),
-            ),
+            child: _diffMode == _DiffDisplayMode.split
+                ? _SideBySideDiffView(diff: selected.diff)
+                : SingleChildScrollView(
+                    child: SyntaxCodeBlock(
+                      code: selected.diff,
+                      language: 'diff',
+                      showHeader: false,
+                      borderless: true,
+                    ),
+                  ),
           ),
         ],
       ],
+    );
+  }
+}
+
+class _SplitDiffRow {
+  const _SplitDiffRow({
+    this.oldLine,
+    this.oldText,
+    this.newLine,
+    this.newText,
+    this.isHunk = false,
+    this.hunkHeader,
+    this.isDeletion = false,
+    this.isAddition = false,
+  });
+
+  final int? oldLine;
+  final String? oldText;
+  final int? newLine;
+  final String? newText;
+  final bool isHunk;
+  final String? hunkHeader;
+  final bool isDeletion;
+  final bool isAddition;
+}
+
+/// Clean 2-column side-by-side unified diff viewer synchronized to the user's [CodeThemePalette].
+class _SideBySideDiffView extends StatelessWidget {
+  const _SideBySideDiffView({required this.diff});
+
+  final String diff;
+
+  static final _hunkRegex = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
+
+  static List<_SplitDiffRow> _parseDiff(String raw) {
+    final lines = raw.split('\n');
+    final rows = <_SplitDiffRow>[];
+    var oldNum = 1;
+    var newNum = 1;
+
+    var i = 0;
+    while (i < lines.length) {
+      final line = lines[i];
+      if (line.startsWith('diff ') ||
+          line.startsWith('index ') ||
+          line.startsWith('--- ') ||
+          line.startsWith('+++ ')) {
+        i++;
+        continue;
+      }
+      final hunk = _hunkRegex.firstMatch(line);
+      if (hunk != null) {
+        oldNum = int.tryParse(hunk.group(1) ?? '1') ?? 1;
+        newNum = int.tryParse(hunk.group(2) ?? '1') ?? 1;
+        rows.add(_SplitDiffRow(isHunk: true, hunkHeader: line));
+        i++;
+        continue;
+      }
+
+      // Pair consecutive `-` and `+` blocks side-by-side for crisp visual alignment
+      if (line.startsWith('-') || line.startsWith('+')) {
+        final dels = <String>[];
+        final adds = <String>[];
+        while (i < lines.length && lines[i].startsWith('-') && !lines[i].startsWith('---')) {
+          dels.add(lines[i].substring(1));
+          i++;
+        }
+        while (i < lines.length && lines[i].startsWith('+') && !lines[i].startsWith('+++')) {
+          adds.add(lines[i].substring(1));
+          i++;
+        }
+        final count = dels.length > adds.length ? dels.length : adds.length;
+        for (var k = 0; k < count; k++) {
+          final hasDel = k < dels.length;
+          final hasAdd = k < adds.length;
+          rows.add(_SplitDiffRow(
+            oldLine: hasDel ? oldNum++ : null,
+            oldText: hasDel ? dels[k] : null,
+            newLine: hasAdd ? newNum++ : null,
+            newText: hasAdd ? adds[k] : null,
+            isDeletion: hasDel,
+            isAddition: hasAdd,
+          ));
+        }
+        continue;
+      }
+
+      final content = line.startsWith(' ') ? line.substring(1) : line;
+      rows.add(_SplitDiffRow(
+        oldLine: oldNum++,
+        oldText: content,
+        newLine: newNum++,
+        newText: content,
+      ));
+      i++;
+    }
+    return rows;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (codeTheme, fontSize) = context.select<PreferencesViewModel, (CodeThemeId, double)>(
+      (p) => (p.codeTheme, p.codeFontSize),
+    );
+    final palette = CodeThemePalette.resolve(codeTheme, Theme.of(context).brightness);
+    final rows = _parseDiff(diff);
+    final codeStyle = AppTheme.monoStyle(size: fontSize - 0.6, wght: 420, color: palette.plain, height: 1.52);
+    final numStyle = AppTheme.monoStyle(size: fontSize - 1.4, wght: 420, color: palette.gutterText, height: 1.52);
+
+    return Container(
+      color: palette.background,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        itemCount: rows.length,
+        itemBuilder: (context, index) {
+          final row = rows[index];
+          if (row.isHunk) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              color: palette.headerBg,
+              child: Text(
+                row.hunkHeader ?? '@@',
+                style: AppTheme.monoStyle(size: fontSize - 1.0, wght: 520, color: palette.diffHunk),
+              ),
+            );
+          }
+
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Left pane (old / deletions)
+                Expanded(
+                  child: Container(
+                    color: row.isDeletion ? palette.diffDelBg : Colors.transparent,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 28,
+                          child: Text(
+                            row.oldLine != null ? '${row.oldLine}' : '',
+                            textAlign: TextAlign.right,
+                            style: numStyle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            row.oldText ?? '',
+                            style: row.isDeletion
+                                ? codeStyle.copyWith(color: palette.diffDelText)
+                                : codeStyle.copyWith(color: palette.plain.withValues(alpha: 0.85)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(width: 1, color: palette.border),
+                // Right pane (new / additions)
+                Expanded(
+                  child: Container(
+                    color: row.isAddition ? palette.diffAddBg : Colors.transparent,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 28,
+                          child: Text(
+                            row.newLine != null ? '${row.newLine}' : '',
+                            textAlign: TextAlign.right,
+                            style: numStyle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            row.newText ?? '',
+                            style: row.isAddition
+                                ? codeStyle.copyWith(color: palette.diffAddText)
+                                : codeStyle.copyWith(color: palette.plain.withValues(alpha: 0.85)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

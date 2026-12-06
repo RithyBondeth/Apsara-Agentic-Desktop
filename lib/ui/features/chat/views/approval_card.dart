@@ -16,18 +16,24 @@ class ApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: t.borderStrong),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: t.accent.withValues(alpha: isDark ? 0.42 : 0.36)),
         boxShadow: [
           BoxShadow(
-            color: t.accent.withValues(alpha: 0.14),
-            blurRadius: 0,
-            offset: const Offset(3, 3),
+            color: t.accent.withValues(alpha: isDark ? 0.10 : 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -38,7 +44,7 @@ class ApprovalCard extends StatelessWidget {
             children: [
               const ApsaraMascot(
                 state: ApsaraMascotState.approval,
-                height: 44,
+                height: 50,
                 interactive: false,
               ),
               const SizedBox(width: 10),

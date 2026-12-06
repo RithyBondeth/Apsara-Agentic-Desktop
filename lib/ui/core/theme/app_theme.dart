@@ -13,6 +13,15 @@ abstract final class ClaudeMotion {
   static const smooth = Curves.easeOutCubic;
 }
 
+/// Architectural border-radius scale shared across cards, controls, badges, and dialogs.
+abstract final class ApsaraRadius {
+  static const xs = 4.0;
+  static const sm = 6.0;
+  static const md = 8.0;
+  static const lg = 10.0;
+  static const pill = 999.0;
+}
+
 /// Layered Apsara Agentic architectural palette aligned with the pixel mascot:
 /// Angkor Sandstone parchment (Light), Khmer Dusk obsidian (Dark),
 /// Temple Gold primary accent, and Celestial Sash Azure secondary accent.

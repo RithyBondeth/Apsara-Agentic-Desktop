@@ -27,6 +27,25 @@ class ToolActivity {
         status: ok ? ToolStatus.succeeded : ToolStatus.failed,
         result: result,
       );
+
+  Map<String, dynamic> toJson() => {
+        'callId': callId,
+        'name': name,
+        'summary': summary,
+        'status': status.name,
+        if (result != null) 'result': result,
+      };
+
+  static ToolActivity fromJson(Map<String, dynamic> json) => ToolActivity(
+        callId: json['callId'] as String? ?? '',
+        name: json['name'] as String? ?? 'tool',
+        summary: json['summary'] as String? ?? '',
+        status: ToolStatus.values.firstWhere(
+          (s) => s.name == json['status'],
+          orElse: () => ToolStatus.succeeded,
+        ),
+        result: json['result'] as String?,
+      );
 }
 
 /// Immutable chat entry. Assistant messages accumulate reasoning (`thinking`),
@@ -43,6 +62,7 @@ class ChatMessage {
     this.phase,
     this.outcome,
     this.error,
+    this.elapsedMs,
   });
 
   final String id;
@@ -55,9 +75,17 @@ class ChatMessage {
   final RunPhase? phase;
   final TurnOutcome? outcome;
   final String? error;
+  final int? elapsedMs;
 
   bool get isStreaming => role == MessageRole.assistant && outcome == null;
   bool get isThinkingActively => isStreaming && thinking.isNotEmpty && text.isEmpty;
+
+  String? get elapsedLabel {
+    final ms = elapsedMs;
+    if (ms == null || ms <= 0) return null;
+    if (ms < 1000) return '${ms}ms';
+    return '${(ms / 1000).toStringAsFixed(1)}s';
+  }
 
   ChatMessage copyWith({
     String? text,
@@ -68,6 +96,7 @@ class ChatMessage {
     RunPhase? phase,
     TurnOutcome? outcome,
     String? error,
+    int? elapsedMs,
   }) =>
       ChatMessage(
         id: id,
@@ -80,6 +109,55 @@ class ChatMessage {
         phase: phase ?? this.phase,
         outcome: outcome ?? this.outcome,
         error: error ?? this.error,
+        elapsedMs: elapsedMs ?? this.elapsedMs,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'role': role.name,
+        'text': text,
+        if (attachments.isNotEmpty)
+          'attachments': [
+            for (final a in attachments)
+              {'path': a.path, if (a.byteSize != null) 'byteSize': a.byteSize},
+          ],
+        if (thinking.isNotEmpty) 'thinking': thinking,
+        if (thinkingSeconds != null) 'thinkingSeconds': thinkingSeconds,
+        if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
+        if (outcome != null) 'outcome': outcome!.name,
+        if (error != null) 'error': error,
+        if (elapsedMs != null) 'elapsedMs': elapsedMs,
+      };
+
+  static ChatMessage fromJson(Map<String, dynamic> json) => ChatMessage(
+        id: json['id'] as String? ?? 'm0',
+        role: MessageRole.values.firstWhere(
+          (r) => r.name == json['role'],
+          orElse: () => MessageRole.assistant,
+        ),
+        text: json['text'] as String? ?? '',
+        attachments: [
+          for (final raw in (json['attachments'] as List? ?? const []))
+            if (raw is Map<String, dynamic>)
+              PromptAttachment(
+                path: raw['path'] as String? ?? '',
+                byteSize: raw['byteSize'] as int?,
+              ),
+        ],
+        thinking: json['thinking'] as String? ?? '',
+        thinkingSeconds: json['thinkingSeconds'] as int?,
+        tools: [
+          for (final raw in (json['tools'] as List? ?? const []))
+            if (raw is Map<String, dynamic>) ToolActivity.fromJson(raw),
+        ],
+        outcome: json['outcome'] != null
+            ? TurnOutcome.values.firstWhere(
+                (o) => o.name == json['outcome'],
+                orElse: () => TurnOutcome.completed,
+              )
+            : null,
+        error: json['error'] as String?,
+        elapsedMs: json['elapsedMs'] as int?,
       );
 
   /// Folds one engine event into this assistant message.
