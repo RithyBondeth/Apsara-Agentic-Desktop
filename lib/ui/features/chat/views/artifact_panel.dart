@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/artifact_item.dart';
@@ -34,6 +38,21 @@ class ArtifactPanel extends StatefulWidget {
 class _ArtifactPanelState extends State<ArtifactPanel> {
   bool _previewMode = false;
 
+  Future<void> _saveArtifactToDisk(ArtifactItem art) async {
+    final suggested = art.title.contains('.')
+        ? p.basename(art.title)
+        : '${art.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.${art.language.isEmpty ? 'txt' : art.language}';
+    final location = await getSaveLocation(suggestedName: suggested);
+    if (location == null || !mounted) return;
+    await File(location.path).writeAsString(art.content);
+    if (!mounted) return;
+    ApsaraToast.show(
+      context,
+      'Saved ${p.basename(location.path)}',
+      icon: Icons.download_done_rounded,
+    );
+  }
+
   @override
   void didUpdateWidget(ArtifactPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -45,8 +64,9 @@ class _ArtifactPanelState extends State<ArtifactPanel> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
-    final palette = prefs.resolveCodePalette(Theme.of(context).brightness);
+    final codeTheme = context.select<PreferencesViewModel, CodeThemeId>((p) => p.codeTheme);
+    final prefs = context.read<PreferencesViewModel>();
+    final palette = CodeThemePalette.resolve(codeTheme, Theme.of(context).brightness);
     final art = widget.artifact;
     final supportsPreview = art.kind == ArtifactKind.markdown;
 
@@ -185,7 +205,14 @@ class _ArtifactPanelState extends State<ArtifactPanel> {
                   ),
                 ),
                 CopyIconButton(textToCopy: art.content, label: 'Copy', size: 14),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
+                ChromeIconButton(
+                  icon: Icons.download_outlined,
+                  tooltip: 'Save artifact to file…',
+                  size: 16,
+                  onPressed: () => _saveArtifactToDisk(art),
+                ),
+                const SizedBox(width: 2),
                 ChromeIconButton(
                   icon: Icons.close_rounded,
                   tooltip: 'Close artifact',

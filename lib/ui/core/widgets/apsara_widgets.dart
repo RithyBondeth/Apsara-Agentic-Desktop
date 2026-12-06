@@ -8,334 +8,11 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 
-/// Expressive states for the Apsara mascot sprite.
-enum ApsaraMascotState {
-  idle('idle'),
-  thinking('thinking'),
-  tools('tools'),
-  verifying('verifying'),
-  approval('approval'),
-  success('success'),
-  error('error');
-
-  const ApsaraMascotState(this.fileStem);
-  final String fileStem;
-  String get assetPath => 'assets/brand/states/$fileStem.png';
-}
+export 'apsara_mascot.dart';
 
 bool _inWidgetTestBinding() {
   if (Platform.environment.containsKey('FLUTTER_TEST')) return true;
   return WidgetsBinding.instance.runtimeType.toString().contains('Test');
-}
-
-/// Apsara mascot with calm, organic, Claude Code-inspired state animations:
-/// - `idle`: sits calmly with a soft, occasional breathing float
-/// - `thinking`: unhurried gentle vertical drift
-/// - `tools`: crisp, grounded two-beat working cadence
-/// - `verifying`: subtle horizontal inspection glance with pause
-/// - `approval`: patient, respectful Sampeah breathing lift
-/// - `success`: one celebratory double-hop, then settles calmly
-/// - `error`: one brief damped shake, then settles calmly
-class ApsaraMascot extends StatefulWidget {
-  const ApsaraMascot({
-    super.key,
-    this.state = ApsaraMascotState.idle,
-    this.height = 52,
-    this.interactive = true,
-    this.animate = true,
-    this.allowRepeatInTest = false,
-    this.onTap,
-  });
-
-  final ApsaraMascotState state;
-  final double height;
-  final bool interactive;
-  final bool animate;
-  final bool allowRepeatInTest;
-  final VoidCallback? onTap;
-
-  @override
-  State<ApsaraMascot> createState() => _ApsaraMascotState();
-}
-
-class _ApsaraMascotState extends State<ApsaraMascot> with TickerProviderStateMixin {
-  late final AnimationController _motion = AnimationController(
-    vsync: this,
-    duration: _durationFor(widget.state),
-  );
-  late final AnimationController _tapHop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 300),
-  );
-  bool _hovered = false;
-
-  static Duration _durationFor(ApsaraMascotState state) => switch (state) {
-        ApsaraMascotState.idle => const Duration(milliseconds: 4200),
-        ApsaraMascotState.thinking => const Duration(milliseconds: 2200),
-        ApsaraMascotState.tools => const Duration(milliseconds: 1150),
-        ApsaraMascotState.verifying => const Duration(milliseconds: 2100),
-        ApsaraMascotState.approval => const Duration(milliseconds: 2800),
-        ApsaraMascotState.success => const Duration(milliseconds: 760),
-        ApsaraMascotState.error => const Duration(milliseconds: 460),
-      };
-
-  static bool _isOneShot(ApsaraMascotState state) =>
-      state == ApsaraMascotState.success || state == ApsaraMascotState.error;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncMotion(restart: false);
-  }
-
-  @override
-  void didUpdateWidget(ApsaraMascot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.state != widget.state) {
-      _motion.duration = _durationFor(widget.state);
-      _syncMotion(restart: true);
-    } else if (oldWidget.animate != widget.animate ||
-        oldWidget.allowRepeatInTest != widget.allowRepeatInTest) {
-      _syncMotion(restart: false);
-    }
-  }
-
-  void _syncMotion({required bool restart}) {
-    final disabled = !widget.animate || MediaQuery.disableAnimationsOf(context);
-    if (disabled) {
-      _motion.stop();
-      _motion.value = 0;
-      return;
-    }
-
-    if (_isOneShot(widget.state)) {
-      if (restart || (!_motion.isAnimating && _motion.value == 0)) {
-        if (_inWidgetTestBinding() && !widget.allowRepeatInTest) {
-          _motion.value = 1;
-        } else {
-          unawaited(_motion.forward(from: 0));
-        }
-      }
-      return;
-    }
-
-    if (_inWidgetTestBinding() && !widget.allowRepeatInTest) {
-      _motion.stop();
-      _motion.value = 0;
-      return;
-    }
-
-    if (restart) {
-      unawaited(_motion.repeat());
-    } else if (!_motion.isAnimating) {
-      unawaited(_motion.repeat());
-    }
-  }
-
-  void _onTap() {
-    if (!MediaQuery.disableAnimationsOf(context)) {
-      unawaited(_tapHop.forward(from: 0));
-    }
-    widget.onTap?.call();
-  }
-
-  @override
-  void dispose() {
-    _motion.dispose();
-    _tapHop.dispose();
-    super.dispose();
-  }
-
-  /// Smooth sine-bell pulse `0 -> 1 -> 0` over `[start, end]`.
-  static double _bell(double t, double start, double end) {
-    if (t <= start || t >= end) return 0;
-    final u = (t - start) / (end - start);
-    return math.sin(u * math.pi);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final width = widget.height * (160 / 220);
-    final amp = (widget.height / 52).clamp(0.45, 1.35);
-
-    final sprite = AnimatedBuilder(
-      animation: Listenable.merge([_motion, _tapHop]),
-      builder: (context, child) {
-        final t = _motion.value;
-        final tapArc = math.sin(_tapHop.value * math.pi);
-
-        double dx = 0;
-        double dy = -tapArc * (4.2 * amp);
-        double scaleX = 1.0 - tapArc * 0.025;
-        double scaleY = 1.0 + tapArc * 0.03;
-
-        if (_motion.isAnimating) {
-          switch (widget.state) {
-            case ApsaraMascotState.idle:
-              // Calm rest with an occasional gentle organic float (Claude Code feel)
-              final breath = _bell(t, 0.56, 0.88);
-              final eased = breath * breath * (3 - 2 * breath);
-              dy += -eased * (2.2 * amp);
-              scaleY *= 1.0 + eased * 0.016;
-              scaleX *= 1.0 - eased * 0.01;
-            case ApsaraMascotState.thinking:
-              // Unhurried, contemplative smooth breathing drift
-              final wave = (1 - math.cos(t * math.pi * 2)) * 0.5;
-              dy += -wave * (2.4 * amp);
-              scaleY *= 1.0 + wave * 0.014;
-            case ApsaraMascotState.tools:
-              // Crisp, grounded two-beat working cadence with brief rest
-              final beat1 = _bell(t, 0.16, 0.50);
-              final beat2 = _bell(t, 0.58, 0.86);
-              final lift = beat1 * 3.0 + beat2 * 1.8;
-              dy += -lift * amp;
-              scaleY *= 1.0 + (beat1 * 0.026 + beat2 * 0.015);
-              scaleX *= 1.0 - (beat1 * 0.018 + beat2 * 0.01);
-            case ApsaraMascotState.verifying:
-              // Subtle calm horizontal inspection glance with pause
-              final glance = math.sin(t * math.pi * 2);
-              final smoothGlance = glance * glance.abs(); // linger gently near center
-              dx += smoothGlance * (1.8 * amp);
-              dy += -glance.abs() * (0.9 * amp);
-            case ApsaraMascotState.approval:
-              // Patient, polite breathing lift with quiet rest
-              final lift = _bell(t, 0.48, 0.84);
-              final eased = lift * lift * (3 - 2 * lift);
-              dy += -eased * (2.0 * amp);
-            case ApsaraMascotState.success:
-              // One joyful double-hop that settles softly to rest
-              final hop1 = _bell(t, 0.0, 0.52);
-              final hop2 = _bell(t, 0.58, 0.94);
-              dy += -(hop1 * 5.0 + hop2 * 2.4) * amp;
-              scaleY *= 1.0 + (hop1 * 0.04 + hop2 * 0.02);
-              scaleX *= 1.0 - (hop1 * 0.025 + hop2 * 0.012);
-            case ApsaraMascotState.error:
-              // One crisp damped shake that settles cleanly to rest
-              final decay = (1.0 - t).clamp(0.0, 1.0);
-              dx += math.sin(t * math.pi * 5) * decay * (3.0 * amp);
-          }
-        }
-
-        return Transform.translate(
-          offset: Offset(dx, dy),
-          child: Transform.scale(
-            scaleX: scaleX,
-            scaleY: scaleY,
-            child: child,
-          ),
-        );
-      },
-      child: AnimatedScale(
-        scale: _hovered ? 1.04 : 1.0,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        child: AnimatedSwitcher(
-          duration: ClaudeMotion.fast,
-          switchInCurve: ClaudeMotion.smooth,
-          child: Image.asset(
-            widget.state.assetPath,
-            key: ValueKey(widget.state),
-            width: width,
-            height: widget.height,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.none,
-            excludeFromSemantics: true,
-          ),
-        ),
-      ),
-    );
-
-    if (!widget.interactive && widget.onTap == null) return sprite;
-
-    return MouseRegion(
-      cursor: widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: _onTap,
-        child: sprite,
-      ),
-    );
-  }
-}
-
-/// The Apsara app icon, with gentle motion for activity and subtle hover lift.
-class ApsaraBrandIcon extends StatefulWidget {
-  const ApsaraBrandIcon({
-    super.key,
-    this.size = 24,
-    this.spinning = false,
-    this.interactive = false,
-  });
-
-  final double size;
-  final bool spinning;
-  final bool interactive;
-
-  @override
-  State<ApsaraBrandIcon> createState() => _ApsaraBrandIconState();
-}
-
-class _ApsaraBrandIconState extends State<ApsaraBrandIcon>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  );
-  bool _hovered = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _updateMotion();
-  }
-
-  @override
-  void didUpdateWidget(ApsaraBrandIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _updateMotion();
-  }
-
-  void _updateMotion() {
-    if (widget.spinning && !MediaQuery.disableAnimationsOf(context)) {
-      if (!_pulse.isAnimating) unawaited(_pulse.repeat(reverse: true));
-    } else {
-      _pulse.reset();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final motionDisabled = MediaQuery.disableAnimationsOf(context);
-    final icon = AnimatedScale(
-      scale: _hovered && !motionDisabled ? 1.08 : 1.0,
-      duration: ClaudeMotion.medium,
-      child: FadeTransition(
-        opacity: _pulse.drive(Tween(begin: 1.0, end: 0.55)),
-        child: Image.asset(
-          'assets/brand/logo-mark.png',
-          width: widget.size,
-          height: widget.size,
-          filterQuality: widget.size >= 20 ? FilterQuality.none : FilterQuality.medium,
-          excludeFromSemantics: true,
-        ),
-      ),
-    );
-
-    if (!widget.interactive) return icon;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: icon,
-    );
-  }
 }
 
 class _TrailPoint {
@@ -345,7 +22,10 @@ class _TrailPoint {
 }
 
 /// High-craft full-canvas ASCII & Bayer-dithered pixel topography backdrop
-/// with a gentle ambient flow and an interactive cursor ripple & code wake.
+/// with adaptive frame-rate ambient flow and an interactive cursor ripple & code wake.
+///
+/// The animated backdrop is isolated in its own [RepaintBoundary] behind [child]
+/// so foreground controls (Composer, TextField, chips) never repaint on backdrop ticks.
 class InteractivePixelAsciiCanvas extends StatefulWidget {
   const InteractivePixelAsciiCanvas({super.key, required this.child});
 
@@ -365,6 +45,7 @@ class _InteractivePixelAsciiCanvasState extends State<InteractivePixelAsciiCanva
   double _pointerPresence = 0;
   Duration _lastElapsed = Duration.zero;
   double _timeSeconds = 0;
+  double _idlePaintAccum = 0;
 
   @override
   void initState() {
@@ -377,9 +58,14 @@ class _InteractivePixelAsciiCanvasState extends State<InteractivePixelAsciiCanva
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_ticker != null && !_ticker!.isActive && !MediaQuery.disableAnimationsOf(context)) {
-      _lastElapsed = Duration.zero;
-      _ticker!.start();
+    final enabled = !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
+    if (_ticker != null) {
+      if (enabled && !_ticker!.isActive) {
+        _lastElapsed = Duration.zero;
+        _ticker!.start();
+      } else if (!enabled && _ticker!.isActive) {
+        _ticker!.stop();
+      }
     }
   }
 
@@ -413,8 +99,19 @@ class _InteractivePixelAsciiCanvasState extends State<InteractivePixelAsciiCanva
       }
     }
 
-    // Full vsync refresh for liquid-smooth motion
-    _paintTick.value++;
+    // Adaptive refresh: full vsync (60/120fps) during pointer interaction/wake,
+    // calm 24fps during idle ambient drift to minimize desktop CPU/GPU overhead.
+    final interactiveActive = _pointerPresence > 0.01 || _trail.isNotEmpty;
+    if (interactiveActive) {
+      _idlePaintAccum = 0;
+      _paintTick.value++;
+    } else {
+      _idlePaintAccum += dt;
+      if (_idlePaintAccum >= 0.042) {
+        _idlePaintAccum = 0;
+        _paintTick.value++;
+      }
+    }
   }
 
   void _onPointerUpdate(Offset localPos) {
@@ -423,7 +120,7 @@ class _InteractivePixelAsciiCanvasState extends State<InteractivePixelAsciiCanva
     _smoothPointer ??= localPos;
     if (_trail.isEmpty || (_trail.last.position - localPos).distance >= 10) {
       _trail.add(_TrailPoint(localPos, 1.0));
-      if (_trail.length > 22) {
+      if (_trail.length > 18) {
         _trail.removeAt(0);
       }
     } else {
@@ -459,21 +156,30 @@ class _InteractivePixelAsciiCanvasState extends State<InteractivePixelAsciiCanva
       onPointerMove: (e) => _onPointerUpdate(e.localPosition),
       child: MouseRegion(
         onExit: (_) => _onPointerExit(),
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _InteractivePixelAsciiPainter(
-              repaint: _paintTick,
-              pointerGetter: () => _smoothPointer,
-              presenceGetter: () => _pointerPresence,
-              trail: _trail,
-              timeGetter: () => _timeSeconds,
-              baseInkColor: isDark ? t.inkMuted : t.inkFaint,
-              goldColor: t.accent,
-              azureColor: t.thinkingAccent,
-              isDark: isDark,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  isComplex: true,
+                  willChange: true,
+                  painter: _InteractivePixelAsciiPainter(
+                    repaint: _paintTick,
+                    pointerGetter: () => _smoothPointer,
+                    presenceGetter: () => _pointerPresence,
+                    trail: _trail,
+                    timeGetter: () => _timeSeconds,
+                    baseInkColor: isDark ? t.inkMuted : t.inkFaint,
+                    goldColor: t.accent,
+                    azureColor: t.thinkingAccent,
+                    isDark: isDark,
+                  ),
+                ),
+              ),
             ),
-            child: widget.child,
-          ),
+            widget.child,
+          ],
         ),
       ),
     );
@@ -501,6 +207,8 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
   final Color goldColor;
   final Color azureColor;
   final bool isDark;
+
+  final Paint _rectPaint = Paint();
 
   // Rich randomized programming / coding ASCII pools grouped by visual density
   static const _sparseCode = [
@@ -532,7 +240,7 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
   static TextPainter _painterFor(String glyph, Color color) {
     final key = (glyph, color.toARGB32());
     return _glyphCache.putIfAbsent(key, () {
-      if (_glyphCache.length > 960) _glyphCache.clear();
+      if (_glyphCache.length > 1400) _glyphCache.clear();
       return TextPainter(
         text: TextSpan(
           text: glyph,
@@ -558,8 +266,8 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
-    const cellW = 11.5;
-    const cellH = 15.0;
+    const cellW = 13.0;
+    const cellH = 16.0;
     const hoverRadius = 150.0;
     const hoverRadiusSq = hoverRadius * hoverRadius;
     const trailRadius = 104.0;
@@ -567,6 +275,8 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
 
     final pointer = pointerGetter();
     final presence = presenceGetter();
+    final hasPointer = pointer != null && presence > 0.01;
+    final hasTrail = trail.isNotEmpty;
     final t = timeGetter();
     final slowPhase = t * 0.26;
     final shimmerStep = (t * 2.4).floor();
@@ -574,37 +284,53 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
     final cols = (size.width / cellW).ceil();
     final rows = (size.height / cellH).ceil();
 
+    final invW = 1.0 / size.width;
+    final invH = 1.0 / size.height;
     final centerX = size.width * 0.5;
     final centerY = size.height * 0.50;
-    final sanctuaryRx = math.min(size.width * 0.36, 375.0);
-    final sanctuaryRy = math.min(size.height * 0.25, 165.0);
+    final invSanctuaryRx = 1.0 / math.min(size.width * 0.36, 375.0);
+    final invSanctuaryRy = 1.0 / math.min(size.height * 0.25, 165.0);
 
     for (var r = 0; r < rows; r++) {
       final cy = r * cellH + cellH * 0.5;
-      final ny = cy / size.height;
+      final ny = cy * invH;
+      final sy = (cy - centerY) * invSanctuaryRy;
+      final sySq = sy * sy;
+      final horizonBias = ny * ny * 0.34 + (1.0 - ny) * 0.08;
+      final nyW1 = ny * 2.5 + slowPhase;
+      final nyW2 = -ny * 4.6 - slowPhase * 0.72;
+      final nyW3 = ny * 7.0 + math.cos(ny * 3.3 + slowPhase * 0.5);
+      final bayerRow = _bayer4x4[r & 3];
 
       for (var c = 0; c < cols; c++) {
         final cx = c * cellW + cellW * 0.5;
-        final nx = cx / size.width;
+        final nx = cx * invW;
 
         // 1. Sculpted organic multi-wave topographic reveal field (0..1)
-        final w1 = math.sin(nx * 5.0 + ny * 2.5 + slowPhase);
-        final w2 = math.cos(nx * 3.0 - ny * 4.6 - slowPhase * 0.72);
-        final w3 = math.sin((nx * 2.3 + ny * 3.5) * 2.0 + math.cos(ny * 3.3 + slowPhase * 0.5));
-        final horizonBias = math.pow(ny, 1.75) * 0.34 + (1.0 - ny) * 0.08;
+        final w1 = math.sin(nx * 5.0 + nyW1);
+        final w2 = math.cos(nx * 3.0 + nyW2);
+        final w3 = math.sin(nx * 4.6 + nyW3);
         final cornerBias = (nx - 0.5).abs() * 0.40;
         final rawField = (w1 * 0.32 + w2 * 0.28 + w3 * 0.20) * 0.5 + 0.40 + horizonBias + cornerBias;
 
         // 2. Smooth elliptical sanctuary around center greeting & composer
-        final sx = (cx - centerX) / sanctuaryRx;
-        final sy = (cy - centerY) / sanctuaryRy;
-        final sDist = math.sqrt(sx * sx + sy * sy);
-        final sanctuaryMask = ((sDist - 0.72) / 0.62).clamp(0.0, 1.0);
-        final smoothSanctuary = sanctuaryMask * sanctuaryMask * (3 - 2 * sanctuaryMask);
+        final sx = (cx - centerX) * invSanctuaryRx;
+        final sDistSq = sx * sx + sySq;
+        final double smoothSanctuary;
+        if (sDistSq <= 0.5184) {
+          // 0.72^2
+          smoothSanctuary = 0.0;
+        } else if (sDistSq >= 1.7956) {
+          // 1.34^2
+          smoothSanctuary = 1.0;
+        } else {
+          final sanctuaryMask = ((math.sqrt(sDistSq) - 0.72) / 0.62).clamp(0.0, 1.0);
+          smoothSanctuary = sanctuaryMask * sanctuaryMask * (3 - 2 * sanctuaryMask);
+        }
 
         // 3. Silky cursor hover + smoothly decaying wake
         double hover = 0;
-        if (pointer != null && presence > 0.01) {
+        if (hasPointer) {
           final dx = cx - pointer.dx;
           final dy = cy - pointer.dy;
           final d2 = dx * dx + dy * dy;
@@ -613,7 +339,7 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
             hover = u * u * (3 - 2 * u) * presence;
           }
         }
-        if (trail.isNotEmpty) {
+        if (hasTrail) {
           for (var i = 0; i < trail.length; i++) {
             final pt = trail[i];
             final dx = cx - pt.position.dx;
@@ -628,11 +354,11 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
         }
 
         // Subtle Bayer 4x4 ordered dithering for high-craft pixel shading
-        final bayer = (_bayer4x4[r & 3][c & 3] / 16.0 - 0.5) * 0.14;
+        final bayer = (bayerRow[c & 3] / 16.0 - 0.5) * 0.14;
         final baseDensity = ((rawField + bayer) * smoothSanctuary).clamp(0.0, 1.0);
         final effectiveHover = hover * (0.28 + 0.72 * smoothSanctuary);
 
-        if (baseDensity < 0.22 && effectiveHover < 0.06) continue;
+        if (baseDensity < 0.24 && effectiveHover < 0.06) continue;
 
         final hash = _cellHash(c, r);
         final isGoldAccent = (hash % 3) == 0 || rawField > 0.78;
@@ -645,16 +371,14 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
           if (h > 0.28) {
             final tileRect = Rect.fromCenter(center: Offset(cx, cy), width: cellW - 2, height: cellH - 3);
             final fillEase = (h - 0.28) / 0.72;
-            canvas.drawRect(
-              tileRect,
-              Paint()..color = tint.withValues(alpha: fillEase * fillEase * (isDark ? 0.19 : 0.13)),
-            );
+            _rectPaint.color = tint.withValues(alpha: fillEase * fillEase * (isDark ? 0.19 : 0.13));
+            canvas.drawRect(tileRect, _rectPaint);
           }
 
           // Gentle randomized code-symbol shimmer only near the core of the cursor
           final shift = (h > 0.65 && (hash % 4 == 0)) ? shimmerStep : 0;
           final glyph = _hoverCode[(hash + shift) % _hoverCode.length];
-          final band = ((h * 16).round().clamp(1, 16)) / 16.0;
+          final band = ((h * 8).round().clamp(1, 8)) / 8.0;
           final alpha = (isDark ? 0.14 + band * 0.66 : 0.12 + band * 0.58).clamp(0.0, 0.86);
           final tp = _painterFor(glyph, tint.withValues(alpha: alpha));
           tp.paint(
@@ -663,7 +387,7 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
           );
         } else {
           // Organic randomized programming symbols matched to wave density
-          final norm = ((baseDensity - 0.22) / 0.78).clamp(0.0, 1.0);
+          final norm = ((baseDensity - 0.24) / 0.76).clamp(0.0, 1.0);
           final String glyph;
           if (norm < 0.34) {
             glyph = _sparseCode[hash % _sparseCode.length];
@@ -675,11 +399,11 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
 
           if (norm > 0.84) {
             final crestEase = (norm - 0.84) / 0.16;
-            final blockColor = (isAzureAccent ? azureColor : goldColor)
+            _rectPaint.color = (isAzureAccent ? azureColor : goldColor)
                 .withValues(alpha: crestEase * (isDark ? 0.09 : 0.075));
             canvas.drawRect(
               Rect.fromCenter(center: Offset(cx, cy), width: cellW - 2, height: cellH - 3),
-              Paint()..color = blockColor,
+              _rectPaint,
             );
           }
 
@@ -688,7 +412,7 @@ class _InteractivePixelAsciiPainter extends CustomPainter {
               : isGoldAccent
                   ? goldColor
                   : baseInkColor;
-          final band = ((norm * 14).round().clamp(1, 14)) / 14.0;
+          final band = ((norm * 8).round().clamp(1, 8)) / 8.0;
           final alpha = isDark
               ? (isGoldAccent || isAzureAccent ? 0.11 + band * 0.23 : 0.06 + band * 0.17)
               : (isGoldAccent || isAzureAccent ? 0.13 + band * 0.25 : 0.08 + band * 0.19);

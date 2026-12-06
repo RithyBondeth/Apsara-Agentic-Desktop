@@ -27,13 +27,14 @@ class SyntaxCodeBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesViewModel>();
+    final (codeTheme, fontSize, showNumbers, wrapLines) = context.select<
+        PreferencesViewModel,
+        (CodeThemeId, double, bool, bool)>(
+      (p) => (p.codeTheme, p.codeFontSize, p.showLineNumbers, p.wrapCodeLines),
+    );
     final brightness = Theme.of(context).brightness;
-    final themeId = overrideTheme ?? prefs.codeTheme;
+    final themeId = overrideTheme ?? codeTheme;
     final palette = CodeThemePalette.resolve(themeId, brightness);
-    final fontSize = prefs.codeFontSize;
-    final showNumbers = prefs.showLineNumbers;
-    final wrapLines = prefs.wrapCodeLines;
     final lines = code.split('\n');
 
     final highlightedSpan = SyntaxHighlighter.highlight(
@@ -102,7 +103,7 @@ class SyntaxCodeBlock extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: palette.background,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: palette.border),
       ),
       clipBehavior: Clip.antiAlias,

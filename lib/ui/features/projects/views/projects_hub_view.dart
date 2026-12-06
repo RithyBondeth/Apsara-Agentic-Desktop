@@ -145,17 +145,12 @@ class ProjectsHubView extends StatelessWidget {
                         child: Center(
                           child: Column(
                             children: [
-                              Container(
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  color: t.subtle,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                alignment: Alignment.center,
-                                child: Icon(Icons.folder_open_rounded, size: 22, color: t.inkSecondary),
+                              const ApsaraMascot(
+                                state: ApsaraMascotState.idle,
+                                height: 64,
+                                interactive: false,
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                               Text(
                                 'Open your first local project',
                                 style: AppTheme.serifStyle(size: 19, wght: 500, color: t.ink),

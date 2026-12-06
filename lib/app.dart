@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -62,7 +64,7 @@ class ApsaraApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) {
-            final vm = ChatViewModel(engine: engine);
+            final vm = ChatViewModel(engine: engine, settings: settings);
             if (seed) {
               vm.seedDemoData(
                 threadsByWorkspace: DemoSeedData.buildWorkspaceThreads(),
@@ -71,6 +73,7 @@ class ApsaraApp extends StatelessWidget {
                 demoApproval: DemoSeedData.demoPendingApproval(),
               );
             }
+            unawaited(vm.loadSavedThreads());
             return vm;
           },
         ),

@@ -20,6 +20,7 @@ class SettingsRepository {
   static const _profileRoleKey = 'profile.role';
   static const _profileAvatarColorKey = 'profile.avatarColor';
   static const _profileCustomPrefsKey = 'profile.customPrefs';
+  static const _savedThreadsKey = 'chat.savedThreads.v1';
   static const _maxRecent = 10;
 
   final SharedPreferencesAsync _prefs;
@@ -93,4 +94,9 @@ class SettingsRepository {
   Future<String?> personalPreferences() => _prefs.getString(_profileCustomPrefsKey);
   Future<void> setPersonalPreferences(String value) =>
       _prefs.setString(_profileCustomPrefsKey, value);
+
+  // ── Saved Conversations ───────────────────────────────────────────────────
+
+  Future<String?> savedThreadsJson() => _prefs.getString(_savedThreadsKey);
+  Future<void> setSavedThreadsJson(String json) => _prefs.setString(_savedThreadsKey, json);
 }
