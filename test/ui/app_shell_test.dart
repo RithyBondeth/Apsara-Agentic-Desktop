@@ -8,9 +8,11 @@ import 'package:apsara_desktop/domain/models/platform_models.dart';
 import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
 import 'package:apsara_desktop/ui/core/code/syntax_highlighter.dart';
+import 'package:apsara_desktop/ui/core/i18n/app_strings.dart';
 import 'package:apsara_desktop/ui/core/theme/app_theme.dart';
 import 'package:apsara_desktop/ui/core/widgets/apsara_widgets.dart';
 import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
+import 'package:apsara_desktop/ui/features/chat/view_models/chat_view_model.dart';
 import 'package:apsara_desktop/ui/features/chat/views/chat_view.dart';
 import 'package:apsara_desktop/ui/features/platform/view_models/platform_view_model.dart';
 import 'package:apsara_desktop/ui/features/settings/view_models/preferences_view_model.dart';
@@ -386,7 +388,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Checkpoints (2)'), findsOneWidget);
-    expect(find.text('feat/stdio-rpc-server'), findsOneWidget);
+    expect(find.text('feat/stdio-rpc-server'), findsWidgets);
     expect(find.text('serve.py'), findsOneWidget);
 
     // Switch to Checkpoints tab and revert a turn
@@ -433,6 +435,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(ApsaraMascot), findsNWidgets(7));
 
+    // Tap the idle mascot to trigger spring bounce & sparkle burst cleanly
+    await tester.tap(find.byType(ApsaraMascot).first);
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 400));
+
     await tester.pumpWidget(ApsaraApp(
       config: const AppConfig(engineMode: EngineMode.mock),
       settings: SettingsRepository(SharedPreferencesAsync()),
@@ -449,5 +456,161 @@ void main() {
     await tester.tap(find.text('Agent'));
     await tester.pumpAndSettle();
     expect(tester.widget<ApsaraMascot>(find.byType(ApsaraMascot)).state, ApsaraMascotState.tools);
+  });
+
+  testWidgets('Command Palette filters actions & threads and WorkspaceStatusBar toggles Engine Output',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: SettingsRepository(SharedPreferencesAsync()),
+      engine: EngineRepository(
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+      ),
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // Verify WorkspaceStatusBar surfaces live branch & Engine Output button
+    expect(find.byTooltip('Open Command Palette (⌘K)'), findsOneWidget);
+    expect(find.byTooltip('Engine Output (⌘J)'), findsOneWidget);
+
+    // Toggle Engine Output drawer from status bar
+    await tester.tap(find.byTooltip('Engine Output (⌘J)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Engine Output'), findsOneWidget);
+
+    // Open Command Palette from status bar and filter for theme switch
+    await tester.tap(find.byTooltip('Open Command Palette (⌘K)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Navigate'), findsOneWidget);
+
+    final paletteInput = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(paletteInput, 'theme');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('theme'), findsWidgets);
+  });
+
+  testWidgets('supports thread branching, Markdown export, local persistence, and Split diff mode',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsRepository(SharedPreferencesAsync());
+    final engine = EngineRepository(
+      transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+    );
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: settings,
+      engine: engine,
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // Open Changes split pane, filter files, and switch to Split (side-by-side) diff mode
+    await tester.tap(find.text('Changes (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unified'), findsOneWidget);
+    expect(find.text('Split'), findsOneWidget);
+
+    await tester.tap(find.text('Split'));
+    await tester.pumpAndSettle();
+    expect(find.text('Split'), findsOneWidget);
+
+    // Select a seeded thread, test Markdown export & branching via ChatViewModel
+    await tester.tap(find.text('Implement apsara serve --stdio JSON-RPC bridge'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Export chat as Markdown'), findsOneWidget);
+
+    final chatVm = tester.element(find.byType(AppShell)).read<ChatViewModel>();
+    final exported = chatVm.exportActiveThreadMarkdown();
+    expect(exported, contains('# Implement apsara serve --stdio JSON-RPC bridge'));
+    expect(exported, contains('## Apsara'));
+
+    final firstAssistant = chatVm.messages.last;
+    final forked = chatVm.forkFromMessage(firstAssistant.id);
+    await tester.pumpAndSettle();
+    expect(forked, isNotNull);
+    expect(forked!.title, endsWith('(Branch)'));
+    expect(chatVm.activeThreadId, forked.id);
+
+    // Advance fake clock past the 350ms save debounce, then verify a fresh ChatViewModel restores it
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    final restoredVm = ChatViewModel(engine: engine, settings: settings);
+    await tester.runAsync(() => restoredVm.loadSavedThreads());
+    final restoredMatches = restoredVm.searchThreads('(Branch)');
+    expect(restoredMatches.length, 1);
+    expect(restoredMatches.first.messages.length, forked.messages.length);
+  });
+
+  testWidgets('switches English/Khmer localization, persists Platform state, and stages/commits changes',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsRepository(SharedPreferencesAsync());
+    final engine = EngineRepository(
+      transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+    );
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: settings,
+      engine: engine,
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // 1. Switch UI language to Khmer (ភាសាខ្មែរ) and verify instant Khmer labels
+    final shellCtx = tester.element(find.byType(AppShell));
+    final prefsVm = shellCtx.read<PreferencesViewModel>();
+    prefsVm.setLocale(AppLocale.km);
+    await tester.pumpAndSettle();
+    expect(find.text('គម្រោង'), findsOneWidget);
+    expect(find.text('ស្វ័យប្រវត្តិកម្ម'), findsOneWidget);
+
+    // Switch back to English
+    prefsVm.setLocale(AppLocale.en);
+    await tester.pumpAndSettle();
+    expect(find.text('Projects'), findsOneWidget);
+
+    // 2. Verify PlatformViewModel persists custom project instructions & custom MCP plugins
+    final platformVm = shellCtx.read<PlatformViewModel>();
+    platformVm.setInstructionsFor('/tmp/khmer-app', 'Always run flutter test before commit.');
+    platformVm.addCustomMcpPlugin(name: 'Angkor Docs', command: 'npx angkor-mcp');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+
+    final restoredPlatform = PlatformViewModel(settings: settings);
+    await tester.runAsync(() => restoredPlatform.loadSavedState());
+    expect(
+      restoredPlatform.instructionsFor('/tmp/khmer-app'),
+      'Always run flutter test before commit.',
+    );
+    expect(restoredPlatform.plugins.any((p) => p.name == 'Angkor Docs'), isTrue);
+
+    // 3. Stage & commit changes directly inside WorkspaceChangesPanel
+    await tester.tap(find.text('Changes (3)'));
+    await tester.pumpAndSettle();
+    final commitField = find.byWidgetPredicate(
+      (w) => w is TextField && (w.decoration?.hintText?.contains('Commit message') ?? false),
+    );
+    expect(commitField, findsOneWidget);
+    await tester.enterText(commitField, 'feat: add stdio bridge');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Commit all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Working tree clean'), findsOneWidget);
   });
 }

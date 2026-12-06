@@ -1,9 +1,14 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
 import '../../../../domain/models/workspace_changes.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -157,6 +162,18 @@ class _ChatViewState extends State<ChatView> {
                                         activeArtifactId: chat.activeArtifact?.id,
                                         onOpenArtifact: chat.openArtifact,
                                         onRetry: isLastAssistant ? chat.retryLastTurn : null,
+                                        onFork: chat.isRunning
+                                            ? null
+                                            : () {
+                                                final forked = chat.forkFromMessage(chat.messages[i].id);
+                                                if (forked != null) {
+                                                  ApsaraToast.show(
+                                                    context,
+                                                    'Branched into "${forked.title}"',
+                                                    icon: Icons.call_split_rounded,
+                                                  );
+                                                }
+                                              },
                                         onEditUserMessage: chat.isRunning
                                             ? null
                                             : (newText) => chat.editAndResend(chat.messages[i].id, newText),
@@ -203,9 +220,9 @@ class _ChatViewState extends State<ChatView> {
                                         onSendWithAttachments: _handleSend,
                                         onStop: chat.cancel,
                                         placeholder: switch (chat.executionMode) {
-                                          AgentExecutionMode.chat => 'Reply to Apsara…',
-                                          AgentExecutionMode.plan => 'Describe what to plan step-by-step…',
-                                          AgentExecutionMode.agent => 'Assign an autonomous coding task…',
+                                          AgentExecutionMode.chat => context.l10n.replyHint,
+                                          AgentExecutionMode.plan => context.l10n.composerHintPlan,
+                                          AgentExecutionMode.agent => context.l10n.composerHintAgent,
                                         },
                                       ),
                                       const SizedBox(height: 8),
@@ -223,7 +240,7 @@ class _ChatViewState extends State<ChatView> {
                                             onChanged: chat.setExecutionMode,
                                           ),
                                           Text(
-                                            'Apsara checks permissions before mutating files.',
+                                            context.l10n.safetyDisclaimer,
                                             overflow: TextOverflow.ellipsis,
                                             style: AppTheme.sansStyle(
                                               size: 11.5,
@@ -333,6 +350,42 @@ class _TopWindowBar extends StatelessWidget {
   final bool isMock;
   final bool sidebarOpen;
 
+  Future<void> _exportMarkdown(BuildContext context, ChatViewModel chat) async {
+    final md = chat.exportActiveThreadMarkdown();
+    if (md.isEmpty) return;
+    final slug = chat.activeTitle
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    final suggested = '${slug.isEmpty ? 'apsara-chat' : slug}.md';
+
+    try {
+      final location = await getSaveLocation(suggestedName: suggested);
+      if (location != null) {
+        await File(location.path).writeAsString(md);
+        if (context.mounted) {
+          ApsaraToast.show(
+            context,
+            'Exported ${p.basename(location.path)}',
+            icon: Icons.download_done_rounded,
+          );
+        }
+        return;
+      }
+    } catch (_) {
+      // Fallback to clipboard copy if file dialog isn't available
+    }
+
+    await Clipboard.setData(ClipboardData(text: md));
+    if (context.mounted) {
+      ApsaraToast.show(
+        context,
+        'Copied thread Markdown to clipboard',
+        icon: Icons.copy_rounded,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -364,13 +417,20 @@ class _TopWindowBar extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        if (chat.activeThreadId != null)
+                        if (chat.activeThreadId != null) ...[
                           ChromeIconButton(
                             icon: chat.isActiveStarred ? Icons.star_rounded : Icons.star_outline_rounded,
                             size: 16,
                             tooltip: chat.isActiveStarred ? 'Unstar chat' : 'Star chat',
                             onPressed: () => chat.toggleStarThread(chat.activeThreadId!),
                           ),
+                          ChromeIconButton(
+                            icon: Icons.ios_share_rounded,
+                            size: 15.5,
+                            tooltip: 'Export chat as Markdown',
+                            onPressed: () => _exportMarkdown(context, chat),
+                          ),
+                        ],
                       ],
                     )
                   : const SizedBox.shrink(),
@@ -637,17 +697,6 @@ class _ClaudeHomeView extends StatelessWidget {
   final ValueChanged<String> onSend;
   final PromptSubmitCallback onSendWithAttachments;
 
-  static String _greeting(String name) {
-    final hour = DateTime.now().hour;
-    final prefix = hour < 12
-        ? 'Good morning'
-        : hour < 18
-            ? 'Good afternoon'
-            : 'Good evening';
-    final clean = name.trim();
-    return clean.isEmpty ? prefix : '$prefix, $clean';
-  }
-
   static const _suggestions = [
     (Icons.code_rounded, 'Explain codebase', 'Walk me through the architecture and key files of this project.'),
     (Icons.edit_note_rounded, 'Edit README', 'Edit README.md to add a clear getting started section.'),
@@ -658,7 +707,8 @@ class _ClaudeHomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
+    final l10n = context.l10n;
+    final displayName = context.select<PreferencesViewModel, String>((p) => p.displayName);
     final hasWorkspace = workspaces.current != null;
 
     return InteractivePixelAsciiCanvas(
@@ -701,12 +751,12 @@ class _ClaudeHomeView extends StatelessWidget {
                               AgentExecutionMode.plan => ApsaraMascotState.thinking,
                               AgentExecutionMode.agent => ApsaraMascotState.tools,
                             },
-                      height: 54,
+                      height: 66,
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 16),
                     Flexible(
                       child: Text(
-                        _greeting(prefs.displayName),
+                        l10n.greetingForHour(DateTime.now().hour, displayName),
                         textAlign: TextAlign.center,
                         style: AppTheme.serifStyle(
                           size: 38,
@@ -748,10 +798,10 @@ class _ClaudeHomeView extends StatelessWidget {
                   minLines: 2,
                   placeholder: switch (chat.executionMode) {
                     AgentExecutionMode.chat => hasWorkspace
-                        ? 'How can I help you with ${p.basename(workspaces.current!)}?'
-                        : 'How can I help you today?',
-                    AgentExecutionMode.plan => 'What feature or refactor should we plan step-by-step?',
-                    AgentExecutionMode.agent => 'Describe an autonomous multi-file task to execute and verify…',
+                        ? l10n.composerHintWorkspace(p.basename(workspaces.current!))
+                        : l10n.composerHintChat,
+                    AgentExecutionMode.plan => l10n.composerHintPlan,
+                    AgentExecutionMode.agent => l10n.composerHintAgent,
                   },
                 ),
               ),
@@ -803,13 +853,20 @@ class _ConnectionErrorState extends StatelessWidget {
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: t.card,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: t.borderStrong),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const ApsaraMascot(state: ApsaraMascotState.error, height: 64),
+                const ApsaraMascot(state: ApsaraMascotState.error, height: 70),
                 const SizedBox(height: 12),
                 Text(
                   'Couldn’t connect to the local engine',

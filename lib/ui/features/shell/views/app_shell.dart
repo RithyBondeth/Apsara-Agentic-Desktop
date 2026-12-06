@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../data/repositories/engine_repository.dart';
+import '../../../../domain/models/artifact_item.dart';
 import '../../../../domain/models/platform_models.dart';
-import '../../../../main_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -30,6 +30,7 @@ import '../../workspace/views/workspace_sidebar.dart';
 import 'engine_output_drawer.dart';
 import 'search_palette_dialog.dart';
 import 'shortcuts_sheet_dialog.dart';
+import 'workspace_status_bar.dart';
 
 /// Flagship 3-zone platform shell with:
 /// - Native macOS `PlatformMenuBar` (`Apsara`, `File`, `View`, `Navigate`, `Window`)
@@ -62,20 +63,31 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final workspaces = context.watch<WorkspaceViewModel>();
-    final chat = context.watch<ChatViewModel>();
-    final platform = context.watch<PlatformViewModel>();
-    final preferences = context.watch<PreferencesViewModel>();
-    final browser = context.watch<BrowserViewModel>();
-    final changesVm = context.watch<WorkspaceChangesViewModel>();
-    final isMock = context.read<AppConfig>().engineMode == EngineMode.mock;
+    // Read ViewModel references without subscribing the entire shell to every
+    // high-frequency token delta; subscribe only to layout-affecting slices below.
+    final workspaces = context.read<WorkspaceViewModel>();
+    final chat = context.read<ChatViewModel>();
+    final platform = context.read<PlatformViewModel>();
+    final preferences = context.read<PreferencesViewModel>();
+    final browser = context.read<BrowserViewModel>();
+    final changesVm = context.read<WorkspaceChangesViewModel>();
+    final isMock = context.select<PreferencesViewModel, bool>(
+      (p) => p.engineMode == EngineMode.mock,
+    );
 
-    final activeArtifact = chat.activeArtifact;
-    final inChat = platform.section == NavSection.chat;
+    final section = context.select<PlatformViewModel, NavSection>((p) => p.section);
+    final activeArtifact = context.select<ChatViewModel, ArtifactItem?>((c) => c.activeArtifact);
+    final artifactCount = context.select<ChatViewModel, int>((c) => c.threadArtifacts.length);
+    final changesPaneOpen = context.select<WorkspaceChangesViewModel, bool>((c) => c.paneOpen);
+    final changesCount = context.select<WorkspaceChangesViewModel, int>((c) => c.changes.length);
+    final browserSplitOpen = context.select<BrowserViewModel, bool>((b) => b.splitPaneOpen);
+    final currentWorkspace = context.select<WorkspaceViewModel, String?>((w) => w.current);
+
+    final inChat = section == NavSection.chat;
     final showArtifactPane = inChat && activeArtifact != null;
-    final showChangesPane = inChat && activeArtifact == null && changesVm.paneOpen;
+    final showChangesPane = inChat && activeArtifact == null && changesPaneOpen;
     final showBrowserPane =
-        inChat && activeArtifact == null && !changesVm.paneOpen && browser.splitPaneOpen;
+        inChat && activeArtifact == null && !changesPaneOpen && browserSplitOpen;
     final showRightPane = showArtifactPane || showChangesPane || showBrowserPane;
 
     void toggleBrowserSplit() {
@@ -111,8 +123,12 @@ class _AppShellState extends State<AppShell> {
             chat.newSession();
           }
         },
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
-            showSearchPaletteDialog(context, workspaces: workspaces, chat: chat),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () => showSearchPaletteDialog(
+              context,
+              workspaces: workspaces,
+              chat: chat,
+              onToggleOutputDrawer: _toggleOutputDrawer,
+            ),
         const SingleActivator(LogicalKeyboardKey.keyL, meta: true): () {
           platform.setSection(NavSection.chat);
           chat.requestComposerFocus();
@@ -150,8 +166,11 @@ class _AppShellState extends State<AppShell> {
                   ? 0.0
                   : (constraints.maxWidth * _splitRatio).clamp(minRight, maxRight);
 
-              return Row(
+              return Column(
                 children: [
+                  Expanded(
+                    child: Row(
+                      children: [
                   AnimatedContainer(
                     duration: ClaudeMotion.medium,
                     curve: ClaudeMotion.springOut,
@@ -193,7 +212,7 @@ class _AppShellState extends State<AppShell> {
                       children: [
                         Expanded(
                           child: ClaudeViewportSwitcher(
-                            child: switch (platform.section) {
+                            child: switch (section) {
                               NavSection.chat => ChatView(
                                   key: const ValueKey('sec-chat'),
                                   workspaces: workspaces,
@@ -247,7 +266,7 @@ class _AppShellState extends State<AppShell> {
                               ? EngineOutputDrawer(
                                   height: _outputDrawerHeight,
                                   isMock: isMock,
-                                  workspacePath: workspaces.current,
+                                  workspacePath: currentWorkspace,
                                   onResizeDelta: (dy) => setState(() {
                                     _outputDrawerHeight =
                                         (_outputDrawerHeight - dy).clamp(130.0, 380.0);
@@ -293,8 +312,8 @@ class _AppShellState extends State<AppShell> {
                                       : showChangesPane
                                           ? _RightPaneKind.changes
                                           : _RightPaneKind.browser,
-                                  artifactCount: chat.threadArtifacts.length,
-                                  changesCount: changesVm.changes.length,
+                                  artifactCount: artifactCount,
+                                  changesCount: changesCount,
                                   onSelect: (kind) {
                                     switch (kind) {
                                       case _RightPaneKind.artifact:
@@ -328,7 +347,7 @@ class _AppShellState extends State<AppShell> {
                                           ? WorkspaceChangesPanel(
                                               changesVm: changesVm,
                                               chat: chat,
-                                              workspacePath: workspaces.current,
+                                              workspacePath: currentWorkspace,
                                             )
                                           : BuiltInBrowserView(
                                               browser: browser,
@@ -341,6 +360,21 @@ class _AppShellState extends State<AppShell> {
                               ],
                             ),
                           ),
+                  ),
+                ],
+                    ),
+                  ),
+                  WorkspaceStatusBar(
+                    isMock: isMock,
+                    outputDrawerOpen: _outputDrawerOpen,
+                    onToggleOutputDrawer: _toggleOutputDrawer,
+                    onToggleChangesSplit: toggleChangesSplit,
+                    onOpenCommandPalette: () => showSearchPaletteDialog(
+                      context,
+                      workspaces: workspaces,
+                      chat: chat,
+                      onToggleOutputDrawer: _toggleOutputDrawer,
+                    ),
                   ),
                 ],
               );

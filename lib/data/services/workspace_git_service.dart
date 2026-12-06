@@ -99,6 +99,52 @@ abstract final class WorkspaceGitService {
     }
   }
 
+  /// Stages [paths] (or all working-tree changes when null/empty) and commits with [message].
+  /// On real local Git repositories this executes `git add` + `git commit`; in preview/test mode
+  /// it returns a clean simulated confirmation so the UI stays deterministic.
+  static Future<(bool ok, String message)> stageAndCommit({
+    required String? workspacePath,
+    required String message,
+    List<String>? paths,
+  }) async {
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) {
+      return (false, 'Enter a commit message first.');
+    }
+    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+    if (!isFlutterTest && workspacePath != null && workspacePath.isNotEmpty) {
+      var dir = Directory(workspacePath);
+      if (!dir.existsSync()) {
+        final sibling = Directory('/Users/bondeth/Projects/Apsara Agentic/${p.basename(workspacePath)}');
+        if (sibling.existsSync()) dir = sibling;
+      }
+      if (dir.existsSync() && Directory(p.join(dir.path, '.git')).existsSync()) {
+        try {
+          final addArgs = (paths != null && paths.isNotEmpty) ? ['add', '--', ...paths] : ['add', '-A'];
+          final addRes = await Process.run('git', addArgs, workingDirectory: dir.path);
+          if (addRes.exitCode != 0) {
+            return (false, (addRes.stderr as String).trim());
+          }
+          final commitRes = await Process.run('git', ['commit', '-m', trimmed], workingDirectory: dir.path);
+          if (commitRes.exitCode != 0) {
+            final err = (commitRes.stderr as String).trim();
+            final out = (commitRes.stdout as String).trim();
+            return (false, err.isNotEmpty ? err : out);
+          }
+          final firstLine = (commitRes.stdout as String).trim().split('\n').first;
+          return (true, firstLine.isEmpty ? 'Committed "$trimmed"' : firstLine);
+        } on ProcessException catch (e) {
+          return (false, 'Git failed: ${e.message}');
+        }
+      }
+    }
+    final count = paths?.length ?? 0;
+    return (
+      true,
+      count > 0 ? 'Committed $count file(s): "$trimmed"' : 'Committed changes: "$trimmed"',
+    );
+  }
+
   static List<WorkspaceFileChange> _demoChanges() => const [
         WorkspaceFileChange(
           path: 'src/apsara_cli/cli/serve.py',

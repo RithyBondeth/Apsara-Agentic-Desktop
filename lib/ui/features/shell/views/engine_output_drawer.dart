@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../data/repositories/engine_repository.dart';
+import '../../../core/code/code_theme.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../settings/view_models/preferences_view_model.dart';
@@ -165,9 +166,10 @@ class _EngineOutputDrawerState extends State<EngineOutputDrawer> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
-    final workspaces = context.watch<WorkspaceViewModel>();
-    final palette = prefs.resolveCodePalette(Theme.of(context).brightness);
+    final codeTheme = context.select<PreferencesViewModel, CodeThemeId>((p) => p.codeTheme);
+    final wsStatus = context.select<WorkspaceViewModel, ConnectionStatus>((w) => w.status);
+    final palette = CodeThemePalette.resolve(codeTheme, Theme.of(context).brightness);
+    final connected = wsStatus == ConnectionStatus.connected;
     final rows = _filtered;
     final allText = rows.map((e) => '[${e.timestamp}] [${e.channel}] ${e.message}').join('\n');
 
@@ -231,20 +233,16 @@ class _EngineOutputDrawerState extends State<EngineOutputDrawer> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
-                            color: (workspaces.status == ConnectionStatus.connected ? t.success : t.inkFaint)
+                            color: (connected ? t.success : t.inkFaint)
                                 .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(ApsaraRadius.pill),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 5.5,
-                                height: 5.5,
-                                decoration: BoxDecoration(
-                                  color: workspaces.status == ConnectionStatus.connected ? t.success : t.inkFaint,
-                                  shape: BoxShape.circle,
-                                ),
+                              PixelStatusLed(
+                                color: connected ? t.success : t.inkFaint,
+                                size: 5.5,
                               ),
                               const SizedBox(width: 5),
                               Text(
@@ -252,7 +250,7 @@ class _EngineOutputDrawerState extends State<EngineOutputDrawer> {
                                 style: AppTheme.monoStyle(
                                   size: 10.5,
                                   wght: 520,
-                                  color: workspaces.status == ConnectionStatus.connected ? t.success : palette.comment,
+                                  color: connected ? t.success : palette.comment,
                                 ),
                               ),
                             ],

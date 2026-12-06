@@ -35,6 +35,9 @@ abstract final class SyntaxHighlighter {
     multiLine: true,
   );
 
+  static const _maxCacheEntries = 64;
+  static final Map<(int, int, String, int, double, double), TextSpan> _cache = {};
+
   static TextSpan highlight({
     required String code,
     required CodeThemePalette palette,
@@ -42,13 +45,39 @@ abstract final class SyntaxHighlighter {
     double fontSize = 12.6,
     double height = 1.58,
   }) {
-    final baseStyle = AppTheme.monoStyle(size: fontSize, wght: 420, color: palette.plain, height: height);
     final lang = language.trim().toLowerCase();
-
-    if (lang == 'diff' || lang == 'patch' || _looksLikeDiff(code)) {
-      return _highlightDiff(code, palette, baseStyle);
+    final key = (
+      code.hashCode,
+      code.length,
+      lang,
+      palette.background.toARGB32() ^ (palette.keyword.toARGB32() << 1),
+      fontSize,
+      height,
+    );
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      // Refresh LRU recency
+      _cache[key] = cached;
+      return cached;
     }
 
+    final baseStyle = AppTheme.monoStyle(size: fontSize, wght: 420, color: palette.plain, height: height);
+
+    final TextSpan result;
+    if (lang == 'diff' || lang == 'patch' || _looksLikeDiff(code)) {
+      result = _highlightDiff(code, palette, baseStyle);
+    } else {
+      result = _highlightCode(code, palette, baseStyle);
+    }
+
+    if (_cache.length >= _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[key] = result;
+    return result;
+  }
+
+  static TextSpan _highlightCode(String code, CodeThemePalette palette, TextStyle baseStyle) {
     final spans = <TextSpan>[];
     var cursor = 0;
 

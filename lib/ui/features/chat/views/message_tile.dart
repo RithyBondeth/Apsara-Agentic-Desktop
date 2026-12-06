@@ -21,6 +21,7 @@ class MessageTile extends StatelessWidget {
     required this.activeArtifactId,
     required this.onOpenArtifact,
     this.onRetry,
+    this.onFork,
     this.onEditUserMessage,
   });
 
@@ -28,6 +29,7 @@ class MessageTile extends StatelessWidget {
   final String? activeArtifactId;
   final ValueChanged<ArtifactItem> onOpenArtifact;
   final VoidCallback? onRetry;
+  final VoidCallback? onFork;
   final ValueChanged<String>? onEditUserMessage;
 
   @override
@@ -45,6 +47,7 @@ class MessageTile extends StatelessWidget {
               activeArtifactId: activeArtifactId,
               onOpenArtifact: onOpenArtifact,
               onRetry: onRetry,
+              onFork: onFork,
             ),
     );
   }
@@ -157,7 +160,9 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
+    final (initials, avatarColor) = context.select<PreferencesViewModel, (String, Color)>(
+      (p) => (p.initials, p.avatarColor),
+    );
 
     if (_editing) {
       return Padding(
@@ -166,7 +171,7 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
           decoration: BoxDecoration(
             color: t.bg000,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(color: t.borderFocus, width: 1.1),
             boxShadow: [
               BoxShadow(
@@ -239,7 +244,7 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
               padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
               decoration: BoxDecoration(
                 color: t.userBubble,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: t.border),
               ),
               child: Row(
@@ -249,8 +254,8 @@ class _ClaudeUserMessageState extends State<_ClaudeUserMessage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: UserAvatarBadge(
-                      initials: prefs.initials,
-                      backgroundColor: prefs.avatarColor,
+                      initials: initials,
+                      backgroundColor: avatarColor,
                       size: 26,
                     ),
                   ),
@@ -358,12 +363,14 @@ class _ClaudeAssistantTurn extends StatefulWidget {
     required this.activeArtifactId,
     required this.onOpenArtifact,
     this.onRetry,
+    this.onFork,
   });
 
   final ChatMessage message;
   final String? activeArtifactId;
   final ValueChanged<ArtifactItem> onOpenArtifact;
   final VoidCallback? onRetry;
+  final VoidCallback? onFork;
 
   @override
   State<_ClaudeAssistantTurn> createState() => _ClaudeAssistantTurnState();
@@ -377,8 +384,7 @@ class _ClaudeAssistantTurnState extends State<_ClaudeAssistantTurn> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final theme = Theme.of(context);
-    final prefs = context.watch<PreferencesViewModel>();
-    final useSerif = prefs.chatFontSerif;
+    final useSerif = context.select<PreferencesViewModel, bool>((p) => p.chatFontSerif);
     final bodyText = useSerif
         ? AppTheme.serifStyle(size: 16.4, wght: 405, opsz: 17, color: t.ink, height: 1.68)
         : AppTheme.sansStyle(size: 15.2, wght: 420, color: t.ink, height: 1.62);
@@ -440,6 +446,11 @@ class _ClaudeAssistantTurnState extends State<_ClaudeAssistantTurn> {
                   ),
                 ),
               ),
+            if (message.isStreaming && message.text.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: _StreamingCursorBar(),
+              ),
             if (artifacts.isNotEmpty) ...[
               const SizedBox(height: 12),
               for (final art in artifacts)
@@ -460,10 +471,13 @@ class _ClaudeAssistantTurnState extends State<_ClaudeAssistantTurn> {
               _TurnActionBar(
                 outcome: message.outcome!,
                 textToCopy: message.text,
+                elapsedLabel: message.elapsedLabel,
+                toolCount: message.tools.length,
                 visible: _hovered || _feedback != 0,
                 feedback: _feedback,
                 onFeedback: (v) => setState(() => _feedback = _feedback == v ? 0 : v),
                 onRetry: widget.onRetry,
+                onFork: widget.onFork,
               ),
             ],
           ],
@@ -610,17 +624,19 @@ class _InlineArtifactCardState extends State<_InlineArtifactCard> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
             color: widget.selected
-                ? t.subtle.withValues(alpha: 0.7)
-                : (_hovered ? t.card : t.card.withValues(alpha: 0.8)),
-            borderRadius: BorderRadius.circular(6),
+                ? t.subtle.withValues(alpha: 0.72)
+                : (_hovered ? t.card : t.card.withValues(alpha: 0.85)),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: widget.selected || _hovered ? t.borderFocus : t.border,
+              color: widget.selected
+                  ? t.accent.withValues(alpha: 0.75)
+                  : (_hovered ? t.borderFocus : t.border),
             ),
             boxShadow: [
-              if (_hovered)
+              if (_hovered || widget.selected)
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 12,
                   offset: const Offset(0, 2),
                 ),
             ],
@@ -722,28 +738,36 @@ class _ThinkingRow extends StatelessWidget {
       RunPhase.verifying => (ApsaraMascotState.verifying, 'Verifying changes…'),
       RunPhase.unknown => (ApsaraMascotState.tools, 'Working…'),
     };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ApsaraMascot(state: mascotState, height: 30, interactive: false),
-        const SizedBox(width: 9),
-        AnimatedSwitcher(
-          duration: ClaudeMotion.fast,
-          child: Text(
-            label,
-            key: ValueKey(label),
-            style: AppTheme.serifStyle(
-              size: 15,
-              wght: 410,
-              color: t.inkMuted,
-              fontStyle: FontStyle.italic,
-              height: 1.3,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: t.card.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: t.border.withValues(alpha: 0.85)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ApsaraMascot(state: mascotState, height: 32, interactive: false),
+          const SizedBox(width: 9),
+          AnimatedSwitcher(
+            duration: ClaudeMotion.fast,
+            child: Text(
+              label,
+              key: ValueKey(label),
+              style: AppTheme.serifStyle(
+                size: 14.5,
+                wght: 420,
+                color: t.inkSecondary,
+                fontStyle: FontStyle.italic,
+                height: 1.3,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        const PixelActivityWave(),
-      ],
+          const SizedBox(width: 8),
+          const PixelActivityWave(),
+        ],
+      ),
     );
   }
 }
@@ -780,7 +804,7 @@ class _CollapsibleToolsCardState extends State<_CollapsibleToolsCard> {
         duration: ClaudeMotion.fast,
         decoration: BoxDecoration(
           color: _hovered ? t.sidebar : t.sidebar.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: _hovered ? t.borderStrong : t.border),
         ),
         child: Column(
@@ -893,7 +917,7 @@ class _ErrorNotice extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: t.danger.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: t.danger.withValues(alpha: 0.3)),
       ),
       child: SelectableText(
@@ -911,15 +935,21 @@ class _TurnActionBar extends StatelessWidget {
     required this.visible,
     required this.feedback,
     required this.onFeedback,
+    this.elapsedLabel,
+    this.toolCount = 0,
     this.onRetry,
+    this.onFork,
   });
 
   final TurnOutcome outcome;
   final String textToCopy;
+  final String? elapsedLabel;
+  final int toolCount;
   final bool visible;
   final int feedback;
   final ValueChanged<int> onFeedback;
   final VoidCallback? onRetry;
+  final VoidCallback? onFork;
 
   @override
   Widget build(BuildContext context) {
@@ -932,6 +962,12 @@ class _TurnActionBar extends StatelessWidget {
       TurnOutcome.failed => ('Turn failed', t.danger),
       TurnOutcome.cancelled => ('Stopped', t.inkFaint),
     };
+
+    final metaParts = <String>[
+      ?elapsedLabel,
+      if (toolCount > 0) '$toolCount ${toolCount == 1 ? 'tool' : 'tools'}',
+    ];
+    final metaLabel = metaParts.join(' · ');
 
     final leading = switch (outcome) {
       TurnOutcome.completedVerified => const ApsaraMascot(
@@ -958,6 +994,13 @@ class _TurnActionBar extends StatelessWidget {
             const SizedBox(width: 8),
             Text(note, style: AppTheme.sansStyle(size: 12, wght: 450, color: color)),
           ],
+          if (metaLabel.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Text(
+              metaLabel,
+              style: AppTheme.monoStyle(size: 10.8, wght: 440, color: t.inkFaint),
+            ),
+          ],
           const SizedBox(width: 6),
           AnimatedOpacity(
             opacity: visible ? 1.0 : 0.0,
@@ -968,6 +1011,13 @@ class _TurnActionBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (textToCopy.isNotEmpty) CopyIconButton(textToCopy: textToCopy, size: 14.5),
+                  if (onFork != null)
+                    ChromeIconButton(
+                      icon: Icons.call_split_rounded,
+                      size: 14.5,
+                      tooltip: 'Branch from here',
+                      onPressed: onFork,
+                    ),
                   ChromeIconButton(
                     icon: feedback == 1 ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined,
                     size: 14.5,
@@ -994,6 +1044,59 @@ class _TurnActionBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Smooth pulsing Temple Gold caret shown beneath actively streaming assistant prose.
+class _StreamingCursorBar extends StatefulWidget {
+  const _StreamingCursorBar();
+
+  @override
+  State<_StreamingCursorBar> createState() => _StreamingCursorBarState();
+}
+
+class _StreamingCursorBarState extends State<_StreamingCursorBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 780),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disabled = MediaQuery.disableAnimationsOf(context) ||
+        Platform.environment.containsKey('FLUTTER_TEST') ||
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!disabled && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _pulse.drive(
+          Tween(begin: 0.25, end: 1.0).chain(CurveTween(curve: Curves.easeInOutSine)),
+        ),
+        child: Container(
+          width: 8,
+          height: 15,
+          decoration: BoxDecoration(
+            color: t.accent,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
       ),
     );
   }

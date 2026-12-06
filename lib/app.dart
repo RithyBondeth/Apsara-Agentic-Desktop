@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -37,8 +39,18 @@ class ApsaraApp extends StatelessWidget {
         Provider.value(value: engine),
         ChangeNotifierProvider(create: (_) => NativeFileDropService()),
         ChangeNotifierProvider(
-          create: (_) => PreferencesViewModel(settings: settings)
-            ..load(defaultPersonalPrefs: seed ? DemoSeedData.defaultPersonalPreferences : null),
+          create: (_) {
+            final prefs = PreferencesViewModel(settings: settings);
+            unawaited(
+              prefs
+                  .load(
+                    defaultPersonalPrefs: seed ? DemoSeedData.defaultPersonalPreferences : null,
+                    initialEngineMode: config.engineMode,
+                  )
+                  .then((_) => engine.setMode(prefs.engineMode)),
+            );
+            return prefs;
+          },
         ),
         ChangeNotifierProvider(create: (_) => BrowserViewModel()),
         ChangeNotifierProvider(
@@ -48,8 +60,9 @@ class ApsaraApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) {
-            final vm = PlatformViewModel();
+            final vm = PlatformViewModel(settings: settings);
             if (seed) vm.seedProjectInstructions(DemoSeedData.projectInstructions);
+            unawaited(vm.loadSavedState());
             return vm;
           },
         ),
@@ -62,7 +75,7 @@ class ApsaraApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) {
-            final vm = ChatViewModel(engine: engine);
+            final vm = ChatViewModel(engine: engine, settings: settings);
             if (seed) {
               vm.seedDemoData(
                 threadsByWorkspace: DemoSeedData.buildWorkspaceThreads(),
@@ -71,6 +84,7 @@ class ApsaraApp extends StatelessWidget {
                 demoApproval: DemoSeedData.demoPendingApproval(),
               );
             }
+            unawaited(vm.loadSavedThreads());
             return vm;
           },
         ),

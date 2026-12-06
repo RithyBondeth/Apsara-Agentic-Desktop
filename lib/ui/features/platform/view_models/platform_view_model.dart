@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../../../data/repositories/settings_repository.dart';
 import '../../../../domain/models/platform_models.dart';
 
 /// Central state for Apsara's expanded platform capabilities:
@@ -11,6 +14,9 @@ import '../../../../domain/models/platform_models.dart';
 /// - Scheduled Background Automations
 /// - BYOK Model Provider credentials & custom project instructions
 class PlatformViewModel extends ChangeNotifier {
+  PlatformViewModel({this._settings});
+
+  final SettingsRepository? _settings;
   NavSection _section = NavSection.chat;
   NavSection _previousSection = NavSection.chat;
   int _settingsInitialTab = 0;
@@ -258,6 +264,7 @@ class PlatformViewModel extends ChangeNotifier {
 
   void setInstructionsFor(String workspacePath, String text) {
     _projectInstructions[workspacePath] = text.trim();
+    _persistState();
     notifyListeners();
   }
 
@@ -268,6 +275,7 @@ class PlatformViewModel extends ChangeNotifier {
       for (final p in _plugins)
         p.id == id ? p.copyWith(installed: !p.installed, enabled: true) : p,
     ];
+    _persistState();
     notifyListeners();
   }
 
@@ -275,6 +283,7 @@ class PlatformViewModel extends ChangeNotifier {
     _plugins = [
       for (final p in _plugins) p.id == id ? p.copyWith(enabled: !p.enabled) : p,
     ];
+    _persistState();
     notifyListeners();
   }
 
@@ -296,6 +305,7 @@ class PlatformViewModel extends ChangeNotifier {
       ),
       ..._plugins,
     ];
+    _persistState();
     notifyListeners();
   }
 
@@ -303,6 +313,7 @@ class PlatformViewModel extends ChangeNotifier {
     _skills = [
       for (final s in _skills) s.id == id ? s.copyWith(enabled: !s.enabled) : s,
     ];
+    _persistState();
     notifyListeners();
   }
 
@@ -350,6 +361,7 @@ class PlatformViewModel extends ChangeNotifier {
     _automations = [
       for (final a in _automations) a.id == id ? a.copyWith(enabled: !a.enabled) : a,
     ];
+    _persistState();
     notifyListeners();
   }
 
@@ -370,12 +382,145 @@ class PlatformViewModel extends ChangeNotifier {
       ),
       ..._automations,
     ];
+    _persistState();
     notifyListeners();
   }
 
   void deleteAutomation(String id) {
     _automations = _automations.where((a) => a.id != id).toList();
+    _persistState();
     notifyListeners();
+  }
+
+  // ── Local Persistence (Projects, Plugins, Skills & Automations) ───────────
+
+  Future<void> loadSavedState() async {
+    final repo = _settings;
+    if (repo == null) return;
+    try {
+      final raw = await repo.platformStateJson();
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+
+      final instr = decoded['instructions'];
+      if (instr is Map<String, dynamic>) {
+        for (final entry in instr.entries) {
+          if (entry.value is String) {
+            _projectInstructions[entry.key] = entry.value as String;
+          }
+        }
+      }
+
+      final pluginStates = decoded['pluginStates'];
+      if (pluginStates is Map<String, dynamic>) {
+        _plugins = [
+          for (final p in _plugins)
+            if (pluginStates[p.id] is Map<String, dynamic>)
+              p.copyWith(
+                installed: (pluginStates[p.id] as Map<String, dynamic>)['installed'] as bool? ?? p.installed,
+                enabled: (pluginStates[p.id] as Map<String, dynamic>)['enabled'] as bool? ?? p.enabled,
+              )
+            else
+              p,
+        ];
+      }
+
+      final customPlugins = decoded['customPlugins'];
+      if (customPlugins is List) {
+        final existingIds = {for (final p in _plugins) p.id};
+        final restored = <PluginEntry>[];
+        for (final rawPlugin in customPlugins) {
+          if (rawPlugin is! Map<String, dynamic>) continue;
+          final id = rawPlugin['id'] as String? ?? '';
+          if (id.isEmpty || existingIds.contains(id)) continue;
+          restored.add(PluginEntry(
+            id: id,
+            name: rawPlugin['name'] as String? ?? 'Custom MCP',
+            author: rawPlugin['author'] as String? ?? 'Custom MCP · stdio',
+            category: PluginCategory.mcp,
+            description: rawPlugin['description'] as String? ?? '',
+            tools: const ['stdio_rpc'],
+            iconGlyph: rawPlugin['iconGlyph'] as String? ?? 'MC',
+            installed: rawPlugin['installed'] as bool? ?? true,
+            enabled: rawPlugin['enabled'] as bool? ?? true,
+            official: false,
+          ));
+        }
+        if (restored.isNotEmpty) {
+          _plugins = [...restored, ..._plugins];
+        }
+      }
+
+      final skillStates = decoded['skillStates'];
+      if (skillStates is Map<String, dynamic>) {
+        _skills = [
+          for (final s in _skills)
+            if (skillStates[s.id] is bool) s.copyWith(enabled: skillStates[s.id] as bool) else s,
+        ];
+      }
+
+      final autos = decoded['automations'];
+      if (autos is List) {
+        _automations = [
+          for (final rawAuto in autos)
+            if (rawAuto is Map<String, dynamic>)
+              AutomationJob(
+                id: rawAuto['id'] as String? ?? 'auto-restored',
+                title: rawAuto['title'] as String? ?? 'Scheduled Job',
+                schedule: rawAuto['schedule'] as String? ?? '0 9 * * *',
+                workspaceName: rawAuto['workspaceName'] as String? ?? 'Current workspace',
+                prompt: rawAuto['prompt'] as String? ?? '',
+                lastRun: rawAuto['lastRun'] as String? ?? 'Scheduled · Ready',
+                enabled: rawAuto['enabled'] as bool? ?? true,
+              ),
+        ];
+      }
+
+      notifyListeners();
+    } catch (_) {
+      // Ignore malformed persisted platform snapshot cleanly.
+    }
+  }
+
+  void _persistState() {
+    final repo = _settings;
+    if (repo == null) return;
+    final payload = <String, dynamic>{
+      'instructions': _projectInstructions,
+      'pluginStates': {
+        for (final p in _plugins) p.id: {'installed': p.installed, 'enabled': p.enabled},
+      },
+      'customPlugins': [
+        for (final p in _plugins)
+          if (!p.official)
+            {
+              'id': p.id,
+              'name': p.name,
+              'author': p.author,
+              'description': p.description,
+              'iconGlyph': p.iconGlyph,
+              'installed': p.installed,
+              'enabled': p.enabled,
+            },
+      ],
+      'skillStates': {
+        for (final s in _skills) s.id: s.enabled,
+      },
+      'automations': [
+        for (final a in _automations)
+          {
+            'id': a.id,
+            'title': a.title,
+            'schedule': a.schedule,
+            'workspaceName': a.workspaceName,
+            'prompt': a.prompt,
+            'lastRun': a.lastRun,
+            'enabled': a.enabled,
+          },
+      ],
+    };
+    unawaited(repo.setPlatformStateJson(jsonEncode(payload)));
   }
 
   // ── BYOK Providers ────────────────────────────────────────────────────────

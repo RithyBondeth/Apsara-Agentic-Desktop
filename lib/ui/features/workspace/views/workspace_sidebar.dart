@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../chat/view_models/chat_view_model.dart';
@@ -55,7 +56,11 @@ class CollapsedSidebarRail extends StatelessWidget {
                 message: 'Apsara Agentic',
                 child: GestureDetector(
                   onTap: () => platform.setSection(NavSection.chat),
-                  child: const ApsaraBrandIcon(size: 26, interactive: true),
+                  child: ApsaraBrandIcon(
+                    size: 26,
+                    interactive: true,
+                    spinning: chat.isRunning,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -185,6 +190,7 @@ class WorkspaceSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final l10n = context.l10n;
     return Material(
       color: t.sidebar,
       child: ListenableBuilder(
@@ -213,7 +219,11 @@ class WorkspaceSidebar extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const ApsaraBrandIcon(size: 21, interactive: true),
+                                  ApsaraBrandIcon(
+                                    size: 21,
+                                    interactive: true,
+                                    spinning: chat.isRunning,
+                                  ),
                                   const SizedBox(width: 7),
                                   Flexible(
                                     child: Text.rich(
@@ -280,40 +290,40 @@ class WorkspaceSidebar extends StatelessWidget {
                   children: [
                     _NavActionRow(
                       icon: Icons.search_rounded,
-                      label: 'Search',
+                      label: l10n.search,
                       trailingText: '⌘K',
                       onTap: () => showSearchPaletteDialog(context, workspaces: workspaces, chat: chat),
                     ),
                     _NavActionRow(
                       icon: Icons.public_rounded,
-                      label: 'Browser',
+                      label: l10n.browser,
                       trailingText: '⌘⇧B',
                       selected: platform.section == NavSection.browser,
                       onTap: () => platform.setSection(NavSection.browser),
                     ),
                     _NavActionRow(
                       icon: Icons.folder_outlined,
-                      label: 'Projects',
+                      label: l10n.projects,
                       badgeCount: workspaces.recent.isEmpty ? null : workspaces.recent.length,
                       selected: platform.section == NavSection.projects,
                       onTap: () => platform.setSection(NavSection.projects),
                     ),
                     _NavActionRow(
                       icon: Icons.extension_outlined,
-                      label: 'Plugins & Skills',
+                      label: l10n.pluginsAndSkills,
                       badgeCount: platform.installedPluginCount,
                       selected: platform.section == NavSection.plugins,
                       onTap: () => platform.setSection(NavSection.plugins),
                     ),
                     _NavActionRow(
                       icon: Icons.schedule_send_outlined,
-                      label: 'Automations',
+                      label: l10n.automations,
                       selected: platform.section == NavSection.automations,
                       onTap: () => platform.setSection(NavSection.automations),
                     ),
                     _NavActionRow(
                       icon: Icons.phone_iphone_rounded,
-                      label: 'Remote Phone',
+                      label: l10n.remotePhone,
                       liveDotColor: platform.onlineDeviceCount > 0 ? t.success : null,
                       selected: platform.section == NavSection.remote,
                       onTap: () => platform.setSection(NavSection.remote),
@@ -866,7 +876,11 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final prefs = context.watch<PreferencesViewModel>();
+    final (initials, avatarColor, displayName, codeThemeLabel) =
+        context.select<PreferencesViewModel, (String, Color, String, String)>(
+      (p) => (p.initials, p.avatarColor, p.displayName, p.codeTheme.label),
+    );
+    final prefs = context.read<PreferencesViewModel>();
 
     return PopupMenuButton<String>(
       tooltip: 'Profile, code theme & settings',
@@ -974,8 +988,8 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
         onExit: (_) => setState(() => _hovered = false),
         child: widget.compact
             ? UserAvatarBadge(
-                initials: prefs.initials,
-                backgroundColor: prefs.avatarColor,
+                initials: initials,
+                backgroundColor: avatarColor,
                 size: 28,
               )
             : AnimatedContainer(
@@ -983,13 +997,13 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
                   color: _hovered ? t.subtle.withValues(alpha: 0.75) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(ApsaraRadius.md),
                 ),
                 child: Row(
                   children: [
                     UserAvatarBadge(
-                      initials: prefs.initials,
-                      backgroundColor: prefs.avatarColor,
+                      initials: initials,
+                      backgroundColor: avatarColor,
                       size: 28,
                     ),
                     const SizedBox(width: 10),
@@ -998,12 +1012,12 @@ class _AccountMenuTriggerState extends State<_AccountMenuTrigger> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            prefs.displayName.isEmpty ? 'Operator' : prefs.displayName,
+                            displayName.isEmpty ? 'Operator' : displayName,
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.sansStyle(size: 13, wght: 520, color: t.ink, height: 1.2),
                           ),
                           Text(
-                            '${prefs.codeTheme.label} · BYOK',
+                            '$codeThemeLabel · BYOK',
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.sansStyle(size: 11.2, wght: 410, color: t.inkFaint, height: 1.2),
                           ),
