@@ -67,10 +67,13 @@ Future<String?> resolveEngineExecutable({String? configured}) async {
     return File(configured).existsSync() ? configured : null;
   }
   final home = Platform.environment['HOME'] ?? '';
+  final cwd = Directory.current.path;
   final candidates = <String>[
     '$home/.local/bin/apsara',
     '/opt/homebrew/bin/apsara',
     '/usr/local/bin/apsara',
+    '$cwd/../Apsara-Agentic-Cli/.venv/bin/apsara',
+    '$home/Projects/Apsara Agentic/Apsara-Agentic-Cli/.venv/bin/apsara',
   ];
   for (final path in candidates) {
     if (File(path).existsSync()) return path;

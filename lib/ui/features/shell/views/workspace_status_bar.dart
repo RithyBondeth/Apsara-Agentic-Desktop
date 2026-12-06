@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../changes/view_models/workspace_changes_view_model.dart';
@@ -33,6 +34,7 @@ class WorkspaceStatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final l10n = context.l10n;
     final (wsStatus, model) = context.select<WorkspaceViewModel, (ConnectionStatus, String?)>(
       (w) => (w.status, w.model),
     );
@@ -49,11 +51,11 @@ class WorkspaceStatusBar extends StatelessWidget {
     final (statusColor, statusLabel) = switch (wsStatus) {
       ConnectionStatus.connected => (
           t.success,
-          isMock ? 'Preview Engine' : 'apsara serve',
+          isMock ? l10n.previewEngine : l10n.liveCliEngine,
         ),
-      ConnectionStatus.connecting => (t.accent, 'Connecting…'),
-      ConnectionStatus.failed => (t.danger, 'Engine offline'),
-      ConnectionStatus.idle => (t.inkFaint, 'Standby'),
+      ConnectionStatus.connecting => (t.accent, l10n.connecting),
+      ConnectionStatus.failed => (t.danger, l10n.engineOffline),
+      ConnectionStatus.idle => (t.inkFaint, l10n.standby),
     };
 
     final showMascotActivity = isRunning || hasPendingApproval;
@@ -63,10 +65,10 @@ class WorkspaceStatusBar extends StatelessWidget {
             ? ApsaraMascotState.thinking
             : ApsaraMascotState.tools;
     final activityLabel = hasPendingApproval
-        ? 'Approval needed'
+        ? l10n.approvalNeeded
         : section == NavSection.chat
-            ? 'Agent active'
-            : 'Running in Chat';
+            ? l10n.agentActive
+            : l10n.runningInChat;
 
     return LayoutBuilder(
       builder: (context, constraints) {

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../browser/view_models/browser_view_model.dart';
@@ -166,6 +167,17 @@ class _SearchPaletteDialogState extends State<SearchPaletteDialog> {
         keywords: 'theme appearance dark light mode color',
         onSelect: () => closeAndRun(() {
           prefs.setThemeMode(isDark ? ThemeMode.light : ThemeMode.dark);
+        }),
+      ),
+      _PaletteEntry(
+        group: _PaletteGroup.actions,
+        icon: Icons.translate_rounded,
+        title: prefs.locale == AppLocale.km
+            ? 'Switch language to English'
+            : 'Switch language to Khmer (ភាសាខ្មែរ)',
+        keywords: 'language locale khmer english ភាសាខ្មែរ translate',
+        onSelect: () => closeAndRun(() {
+          prefs.setLocale(prefs.locale == AppLocale.km ? AppLocale.en : AppLocale.km);
         }),
       ),
       _PaletteEntry(

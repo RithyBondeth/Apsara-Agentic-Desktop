@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import '../../../../data/repositories/engine_repository.dart';
 import '../../../../domain/models/artifact_item.dart';
 import '../../../../domain/models/platform_models.dart';
-import '../../../../main_config.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -72,7 +71,9 @@ class _AppShellState extends State<AppShell> {
     final preferences = context.read<PreferencesViewModel>();
     final browser = context.read<BrowserViewModel>();
     final changesVm = context.read<WorkspaceChangesViewModel>();
-    final isMock = context.read<AppConfig>().engineMode == EngineMode.mock;
+    final isMock = context.select<PreferencesViewModel, bool>(
+      (p) => p.engineMode == EngineMode.mock,
+    );
 
     final section = context.select<PlatformViewModel, NavSection>((p) => p.section);
     final activeArtifact = context.select<ChatViewModel, ArtifactItem?>((c) => c.activeArtifact);

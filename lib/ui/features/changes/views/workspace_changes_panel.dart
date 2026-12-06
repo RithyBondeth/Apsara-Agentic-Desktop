@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../domain/models/workspace_changes.dart';
 import '../../../core/code/code_theme.dart';
 import '../../../core/code/syntax_code_block.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -149,7 +150,20 @@ class WorkspaceChangesPanel extends StatelessWidget {
                           key: const ValueKey('changes'),
                           changes: changesVm.changes,
                           selected: selected,
+                          stagedPaths: changesVm.stagedPaths,
+                          committing: changesVm.committing,
                           onSelect: changesVm.selectFile,
+                          onToggleStage: changesVm.toggleStage,
+                          onCommit: (msg) async {
+                            final (ok, feedback) = await changesVm.commitChanges(msg);
+                            if (!context.mounted) return false;
+                            ApsaraToast.show(
+                              context,
+                              feedback,
+                              icon: ok ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded,
+                            );
+                            return ok;
+                          },
                           onDiscard: (path) {
                             changesVm.discardFileChange(path);
                             ApsaraToast.show(
@@ -217,14 +231,22 @@ class _WorkingTreeDiffBody extends StatefulWidget {
     super.key,
     required this.changes,
     required this.selected,
+    required this.stagedPaths,
+    required this.committing,
     required this.onSelect,
+    required this.onToggleStage,
+    required this.onCommit,
     required this.onDiscard,
     required this.onReviewInChat,
   });
 
   final List<WorkspaceFileChange> changes;
   final WorkspaceFileChange? selected;
+  final Set<String> stagedPaths;
+  final bool committing;
   final ValueChanged<String> onSelect;
+  final ValueChanged<String> onToggleStage;
+  final Future<bool> Function(String message) onCommit;
   final ValueChanged<String> onDiscard;
   final VoidCallback? onReviewInChat;
 
@@ -234,18 +256,30 @@ class _WorkingTreeDiffBody extends StatefulWidget {
 
 class _WorkingTreeDiffBodyState extends State<_WorkingTreeDiffBody> {
   final _filterController = TextEditingController();
+  final _commitController = TextEditingController();
   _DiffDisplayMode _diffMode = _DiffDisplayMode.unified;
 
   @override
   void initState() {
     super.initState();
     _filterController.addListener(() => setState(() {}));
+    _commitController.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _filterController.dispose();
+    _commitController.dispose();
     super.dispose();
+  }
+
+  Future<void> _submitCommit() async {
+    final msg = _commitController.text.trim();
+    if (msg.isEmpty || widget.committing) return;
+    final ok = await widget.onCommit(msg);
+    if (ok && mounted) {
+      _commitController.clear();
+    }
   }
 
   @override
@@ -366,6 +400,20 @@ class _WorkingTreeDiffBodyState extends State<_WorkingTreeDiffBody> {
                           ),
                           child: Row(
                             children: [
+                              Tooltip(
+                                message: widget.stagedPaths.contains(item.path) ? 'Unstage file' : 'Stage file',
+                                child: GestureDetector(
+                                  onTap: () => widget.onToggleStage(item.path),
+                                  child: Icon(
+                                    widget.stagedPaths.contains(item.path)
+                                        ? Icons.check_box_rounded
+                                        : Icons.check_box_outline_blank_rounded,
+                                    size: 16,
+                                    color: widget.stagedPaths.contains(item.path) ? t.accent : t.inkFaint,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
                               Container(
                                 width: 19,
                                 height: 19,
@@ -477,6 +525,60 @@ class _WorkingTreeDiffBodyState extends State<_WorkingTreeDiffBody> {
                   ),
           ),
         ],
+        Divider(color: t.border, height: 1),
+        Container(
+          padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+          color: t.sidebar.withValues(alpha: 0.35),
+          child: Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    color: t.canvas,
+                    borderRadius: BorderRadius.circular(ApsaraRadius.sm),
+                    border: Border.all(color: t.border),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: TextField(
+                    controller: _commitController,
+                    onSubmitted: (_) => _submitCommit(),
+                    style: AppTheme.sansStyle(size: 12, wght: 430, color: t.ink),
+                    decoration: InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      hintText: context.l10n.commitPlaceholder,
+                      hintStyle: AppTheme.sansStyle(size: 12, wght: 410, color: t.inkFaint),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  minimumSize: const Size(0, 30),
+                  textStyle: AppTheme.sansStyle(size: 11.8, wght: 560),
+                ),
+                onPressed: _commitController.text.trim().isEmpty || widget.committing
+                    ? null
+                    : _submitCommit,
+                child: Text(
+                  widget.committing
+                      ? 'Committing…'
+                      : widget.stagedPaths.isNotEmpty
+                          ? 'Commit (${widget.stagedPaths.length})'
+                          : context.l10n.stageAllAndCommit,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

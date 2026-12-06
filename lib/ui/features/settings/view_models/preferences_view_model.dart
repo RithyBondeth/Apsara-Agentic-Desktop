@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../data/repositories/engine_repository.dart';
 import '../../../../data/repositories/settings_repository.dart';
 import '../../../core/code/code_theme.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// User profile, app appearance, chat font style, and code syntax theme preferences.
@@ -31,6 +33,8 @@ class PreferencesViewModel extends ChangeNotifier {
   final SettingsRepository _settings;
 
   ThemeMode _themeMode = ThemeMode.system;
+  AppLocale _locale = AppLocale.en;
+  EngineMode _engineMode = EngineMode.mock;
   bool _chatFontSerif = false;
   AppFontStyle _fontStyle = AppFontStyle.ubuntu;
   double _uiScale = 0.90;
@@ -46,6 +50,8 @@ class PreferencesViewModel extends ChangeNotifier {
   String _personalPreferences = '';
 
   ThemeMode get themeMode => _themeMode;
+  AppLocale get locale => _locale;
+  EngineMode get engineMode => _engineMode;
   bool get chatFontSerif => _chatFontSerif;
   AppFontStyle get fontStyle => _fontStyle;
   double get uiScale => _uiScale;
@@ -74,13 +80,21 @@ class PreferencesViewModel extends ChangeNotifier {
   CodeThemePalette resolveCodePalette(Brightness appBrightness) =>
       CodeThemePalette.resolve(_codeTheme, appBrightness);
 
-  Future<void> load({String? defaultPersonalPrefs}) async {
+  Future<void> load({String? defaultPersonalPrefs, EngineMode? initialEngineMode}) async {
+    if (initialEngineMode != null) {
+      _engineMode = initialEngineMode;
+    }
     final mode = await _settings.themeMode();
     if (mode != null) {
       _themeMode = ThemeMode.values.firstWhere(
         (m) => m.name == mode,
         orElse: () => ThemeMode.system,
       );
+    }
+    _locale = AppLocale.fromCode(await _settings.localeCode());
+    final savedEngine = await _settings.engineMode();
+    if (savedEngine != null) {
+      _engineMode = savedEngine == 'process' ? EngineMode.process : EngineMode.mock;
     }
     _chatFontSerif = await _settings.chatSerif() ?? false;
     _fontStyle = AppFontStyle.fromName(await _settings.fontStyle());
@@ -104,6 +118,20 @@ class PreferencesViewModel extends ChangeNotifier {
     _themeMode = mode;
     notifyListeners();
     unawaited(_settings.setThemeMode(mode.name));
+  }
+
+  void setLocale(AppLocale locale) {
+    if (_locale == locale) return;
+    _locale = locale;
+    notifyListeners();
+    unawaited(_settings.setLocaleCode(locale.code));
+  }
+
+  void setEngineMode(EngineMode mode) {
+    if (_engineMode == mode) return;
+    _engineMode = mode;
+    notifyListeners();
+    unawaited(_settings.setEngineMode(mode.name));
   }
 
   void cycleTheme(Brightness platformBrightness) {

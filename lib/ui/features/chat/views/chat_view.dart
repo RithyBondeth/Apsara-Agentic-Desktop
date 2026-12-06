@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../domain/models/platform_models.dart';
 import '../../../../domain/models/workspace_changes.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -219,9 +220,9 @@ class _ChatViewState extends State<ChatView> {
                                         onSendWithAttachments: _handleSend,
                                         onStop: chat.cancel,
                                         placeholder: switch (chat.executionMode) {
-                                          AgentExecutionMode.chat => 'Reply to Apsara…',
-                                          AgentExecutionMode.plan => 'Describe what to plan step-by-step…',
-                                          AgentExecutionMode.agent => 'Assign an autonomous coding task…',
+                                          AgentExecutionMode.chat => context.l10n.replyHint,
+                                          AgentExecutionMode.plan => context.l10n.composerHintPlan,
+                                          AgentExecutionMode.agent => context.l10n.composerHintAgent,
                                         },
                                       ),
                                       const SizedBox(height: 8),
@@ -239,7 +240,7 @@ class _ChatViewState extends State<ChatView> {
                                             onChanged: chat.setExecutionMode,
                                           ),
                                           Text(
-                                            'Apsara checks permissions before mutating files.',
+                                            context.l10n.safetyDisclaimer,
                                             overflow: TextOverflow.ellipsis,
                                             style: AppTheme.sansStyle(
                                               size: 11.5,
@@ -696,17 +697,6 @@ class _ClaudeHomeView extends StatelessWidget {
   final ValueChanged<String> onSend;
   final PromptSubmitCallback onSendWithAttachments;
 
-  static String _greeting(String name) {
-    final hour = DateTime.now().hour;
-    final prefix = hour < 12
-        ? 'Good morning'
-        : hour < 18
-            ? 'Good afternoon'
-            : 'Good evening';
-    final clean = name.trim();
-    return clean.isEmpty ? prefix : '$prefix, $clean';
-  }
-
   static const _suggestions = [
     (Icons.code_rounded, 'Explain codebase', 'Walk me through the architecture and key files of this project.'),
     (Icons.edit_note_rounded, 'Edit README', 'Edit README.md to add a clear getting started section.'),
@@ -717,6 +707,7 @@ class _ClaudeHomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final l10n = context.l10n;
     final displayName = context.select<PreferencesViewModel, String>((p) => p.displayName);
     final hasWorkspace = workspaces.current != null;
 
@@ -765,7 +756,7 @@ class _ClaudeHomeView extends StatelessWidget {
                     const SizedBox(width: 16),
                     Flexible(
                       child: Text(
-                        _greeting(displayName),
+                        l10n.greetingForHour(DateTime.now().hour, displayName),
                         textAlign: TextAlign.center,
                         style: AppTheme.serifStyle(
                           size: 38,
@@ -807,10 +798,10 @@ class _ClaudeHomeView extends StatelessWidget {
                   minLines: 2,
                   placeholder: switch (chat.executionMode) {
                     AgentExecutionMode.chat => hasWorkspace
-                        ? 'How can I help you with ${p.basename(workspaces.current!)}?'
-                        : 'How can I help you today?',
-                    AgentExecutionMode.plan => 'What feature or refactor should we plan step-by-step?',
-                    AgentExecutionMode.agent => 'Describe an autonomous multi-file task to execute and verify…',
+                        ? l10n.composerHintWorkspace(p.basename(workspaces.current!))
+                        : l10n.composerHintChat,
+                    AgentExecutionMode.plan => l10n.composerHintPlan,
+                    AgentExecutionMode.agent => l10n.composerHintAgent,
                   },
                 ),
               ),
