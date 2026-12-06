@@ -8,6 +8,7 @@ import 'package:apsara_desktop/domain/models/platform_models.dart';
 import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
 import 'package:apsara_desktop/ui/core/code/syntax_highlighter.dart';
+import 'package:apsara_desktop/ui/core/i18n/app_strings.dart';
 import 'package:apsara_desktop/ui/core/theme/app_theme.dart';
 import 'package:apsara_desktop/ui/core/widgets/apsara_widgets.dart';
 import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
@@ -550,5 +551,66 @@ void main() {
     final restoredMatches = restoredVm.searchThreads('(Branch)');
     expect(restoredMatches.length, 1);
     expect(restoredMatches.first.messages.length, forked.messages.length);
+  });
+
+  testWidgets('switches English/Khmer localization, persists Platform state, and stages/commits changes',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsRepository(SharedPreferencesAsync());
+    final engine = EngineRepository(
+      transportFactory: (ws) async => MockEngineTransport(workspace: ws, tick: Duration.zero),
+    );
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.mock, seedDemo: true),
+      settings: settings,
+      engine: engine,
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    // 1. Switch UI language to Khmer (ភាសាខ្មែរ) and verify instant Khmer labels
+    final shellCtx = tester.element(find.byType(AppShell));
+    final prefsVm = shellCtx.read<PreferencesViewModel>();
+    prefsVm.setLocale(AppLocale.km);
+    await tester.pumpAndSettle();
+    expect(find.text('គម្រោង'), findsOneWidget);
+    expect(find.text('ស្វ័យប្រវត្តិកម្ម'), findsOneWidget);
+
+    // Switch back to English
+    prefsVm.setLocale(AppLocale.en);
+    await tester.pumpAndSettle();
+    expect(find.text('Projects'), findsOneWidget);
+
+    // 2. Verify PlatformViewModel persists custom project instructions & custom MCP plugins
+    final platformVm = shellCtx.read<PlatformViewModel>();
+    platformVm.setInstructionsFor('/tmp/khmer-app', 'Always run flutter test before commit.');
+    platformVm.addCustomMcpPlugin(name: 'Angkor Docs', command: 'npx angkor-mcp');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+
+    final restoredPlatform = PlatformViewModel(settings: settings);
+    await tester.runAsync(() => restoredPlatform.loadSavedState());
+    expect(
+      restoredPlatform.instructionsFor('/tmp/khmer-app'),
+      'Always run flutter test before commit.',
+    );
+    expect(restoredPlatform.plugins.any((p) => p.name == 'Angkor Docs'), isTrue);
+
+    // 3. Stage & commit changes directly inside WorkspaceChangesPanel
+    await tester.tap(find.text('Changes (3)'));
+    await tester.pumpAndSettle();
+    final commitField = find.byWidgetPredicate(
+      (w) => w is TextField && (w.decoration?.hintText?.contains('Commit message') ?? false),
+    );
+    expect(commitField, findsOneWidget);
+    await tester.enterText(commitField, 'feat: add stdio bridge');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Commit all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Working tree clean'), findsOneWidget);
   });
 }

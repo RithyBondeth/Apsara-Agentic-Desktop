@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../data/repositories/engine_repository.dart';
 import '../../../../data/repositories/settings_repository.dart';
 import '../../../../data/services/demo_seed_data.dart';
+import '../../../../data/services/engine_transport.dart';
 import '../../../../domain/models/platform_models.dart';
-import '../../../../main_config.dart';
 import '../../../core/code/code_theme.dart';
 import '../../../core/code/syntax_code_block.dart';
+import '../../../core/i18n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/apsara_widgets.dart';
 import '../../../core/widgets/smooth_transitions.dart';
@@ -541,6 +543,44 @@ class WorkspaceSession {
                   },
                   onChanged: preferences.setThemeMode,
                 ),
+                const SizedBox(height: 20),
+                Divider(color: t.border, height: 1),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.l10n.languageLabel,
+                            style: AppTheme.serifStyle(size: 17, wght: 520, color: t.ink),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            context.l10n.languageSubtitle,
+                            style: AppTheme.sansStyle(size: 12.5, wght: 415, color: t.inkMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SlidingPillSegmented<AppLocale>(
+                      items: AppLocale.values,
+                      selected: preferences.locale,
+                      compact: true,
+                      labelBuilder: (l) => l.label,
+                      onChanged: (loc) {
+                        preferences.setLocale(loc);
+                        ApsaraToast.show(
+                          context,
+                          loc == AppLocale.km ? 'បានប្តូរទៅភាសាខ្មែរ' : 'Switched to English',
+                          icon: Icons.translate_rounded,
+                        );
+                      },
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 22),
                 Divider(color: t.border, height: 1),
                 const SizedBox(height: 18),
@@ -840,13 +880,46 @@ class _ProvidersAndCliTab extends StatefulWidget {
 class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
   final _cliCtrl = TextEditingController();
   late final SettingsRepository _settings = context.read<SettingsRepository>();
+  String? _detectedCliPath;
+  bool _checkingCli = false;
 
   @override
   void initState() {
     super.initState();
     _settings.engineExecutable().then((v) {
       if (mounted) _cliCtrl.text = v ?? '';
+      _probeCli(v);
     });
+  }
+
+  Future<void> _probeCli([String? configured]) async {
+    if (!mounted) return;
+    setState(() => _checkingCli = true);
+    final found = await resolveEngineExecutable(configured: configured ?? _cliCtrl.text.trim());
+    if (!mounted) return;
+    setState(() {
+      _detectedCliPath = found;
+      _checkingCli = false;
+    });
+  }
+
+  Future<void> _switchEngineMode(EngineMode nextMode) async {
+    final prefs = context.read<PreferencesViewModel>();
+    final engine = context.read<EngineRepository>();
+    final workspaces = context.read<WorkspaceViewModel>();
+    prefs.setEngineMode(nextMode);
+    engine.setMode(nextMode);
+    if (workspaces.current != null) {
+      await workspaces.reconnect();
+    }
+    if (!mounted) return;
+    ApsaraToast.show(
+      context,
+      nextMode == EngineMode.process
+          ? 'Switched to Live CLI (apsara serve --stdio)'
+          : 'Switched to Preview (Mock) engine',
+      icon: nextMode == EngineMode.process ? Icons.terminal_rounded : Icons.auto_awesome_outlined,
+    );
   }
 
   @override
@@ -902,7 +975,8 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final config = context.read<AppConfig>();
+    final l10n = context.l10n;
+    final activeEngineMode = context.select<PreferencesViewModel, EngineMode>((p) => p.engineMode);
 
     return ListenableBuilder(
       listenable: widget.platform,
@@ -992,29 +1066,81 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: t.subtle,
-                        borderRadius: BorderRadius.circular(999),
+                        color: activeEngineMode == EngineMode.process
+                            ? t.success.withValues(alpha: 0.14)
+                            : t.subtle,
+                        borderRadius: BorderRadius.circular(ApsaraRadius.pill),
                       ),
                       child: Text(
-                        config.engineMode.name == 'mock' ? 'Preview mode' : 'Stdio engine',
-                        style: AppTheme.sansStyle(size: 11.5, wght: 500, color: t.inkMuted),
+                        activeEngineMode == EngineMode.mock ? l10n.previewModeLabel : l10n.liveModeLabel,
+                        style: AppTheme.sansStyle(
+                          size: 11.5,
+                          wght: 520,
+                          color: activeEngineMode == EngineMode.process ? t.success : t.inkMuted,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Binary launched via `apsara serve --stdio` when connecting to a local workspace.',
+                  'Switch between the in-process preview showcase and the real `apsara serve --stdio` Python runtime at any time.',
                   style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _cliCtrl,
-                  onChanged: _settings.setEngineExecutable,
-                  style: AppTheme.monoStyle(size: 12.5, wght: 430, color: t.ink),
-                  decoration: const InputDecoration(
-                    hintText: 'Auto-detect (~/.local/bin/apsara, Homebrew, PATH)',
-                  ),
+                const SizedBox(height: 14),
+                SlidingPillSegmented<EngineMode>(
+                  items: const [EngineMode.mock, EngineMode.process],
+                  selected: activeEngineMode,
+                  iconBuilder: (m) => m == EngineMode.mock ? Icons.auto_awesome_outlined : Icons.terminal_rounded,
+                  labelBuilder: (m) => m == EngineMode.mock ? l10n.previewModeLabel : l10n.liveModeLabel,
+                  onChanged: _switchEngineMode,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _cliCtrl,
+                        onChanged: (v) {
+                          _settings.setEngineExecutable(v);
+                          _probeCli(v);
+                        },
+                        style: AppTheme.monoStyle(size: 12.5, wght: 430, color: t.ink),
+                        decoration: const InputDecoration(
+                          hintText: 'Auto-detect (~/.local/bin/apsara, Homebrew, sibling .venv, PATH)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _checkingCli ? null : () => _probeCli(),
+                      icon: const Icon(Icons.radar_rounded, size: 14.5),
+                      label: Text(_checkingCli ? 'Checking…' : 'Detect CLI'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    PixelStatusLed(
+                      color: _detectedCliPath != null ? t.success : t.inkFaint,
+                      size: 5.5,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        _detectedCliPath != null
+                            ? 'Detected: $_detectedCliPath'
+                            : 'Not found on PATH — install `apsara-agentic` or paste the path above.',
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.monoStyle(
+                          size: 11.2,
+                          wght: 440,
+                          color: _detectedCliPath != null ? t.success : t.inkFaint,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -16,13 +16,19 @@ enum EngineMode { process, mock }
 
 /// Single source of truth for the engine connection.
 class EngineRepository {
-  EngineRepository({required this._transportFactory});
+  EngineRepository({
+    required this._transportFactory,
+    EngineMode initialMode = EngineMode.mock,
+  }) : _mode = initialMode;
 
-  /// Real engine: launches `apsara serve`, or the mock engine.
+  /// Real engine: launches `apsara serve --stdio`, or the in-process preview engine.
+  /// Supports switching between [EngineMode.mock] and [EngineMode.process] at runtime.
   factory EngineRepository.forMode(EngineMode mode, {Future<String?> Function()? executable}) {
-    return EngineRepository(
+    late EngineRepository repo;
+    repo = EngineRepository(
+      initialMode: mode,
       transportFactory: (workspace) async {
-        if (mode == EngineMode.mock) return MockEngineTransport(workspace: workspace);
+        if (repo.mode == EngineMode.mock) return MockEngineTransport(workspace: workspace);
         final path = await resolveEngineExecutable(configured: await executable?.call());
         if (path == null) {
           throw StateError(
@@ -32,9 +38,11 @@ class EngineRepository {
         return ProcessEngineTransport.start(executable: path, workspace: workspace);
       },
     );
+    return repo;
   }
 
   final TransportFactory _transportFactory;
+  EngineMode _mode;
   EngineTransport? _transport;
   JsonRpcPeer? _peer;
   ApprovalHandler? _approvalHandler;
@@ -43,8 +51,14 @@ class EngineRepository {
   final _logs = StreamController<String>.broadcast();
   StreamSubscription<String>? _logSub;
 
+  EngineMode get mode => _mode;
+  bool get isMock => _mode == EngineMode.mock;
   Stream<String> get logs => _logs.stream;
   bool get isConnected => _peer != null && !_peer!.isClosed;
+
+  void setMode(EngineMode nextMode) {
+    _mode = nextMode;
+  }
 
   // ignore: use_setters_to_change_properties
   void setApprovalHandler(ApprovalHandler handler) => _approvalHandler = handler;
@@ -105,6 +119,11 @@ class EngineRepository {
 
   Future<void> cancelTurn(String turnId) async {
     await _requirePeer().sendRequest('turn/cancel', {'turnId': turnId});
+  }
+
+  Future<Map<String, Object?>> undoTurn(String turnId) async {
+    final result = await _requirePeer().sendRequest('turn/undo', {'turnId': turnId});
+    return (result as Map<String, Object?>?) ?? const {};
   }
 
   Future<void> disconnect() async {

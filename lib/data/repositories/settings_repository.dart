@@ -21,6 +21,9 @@ class SettingsRepository {
   static const _profileAvatarColorKey = 'profile.avatarColor';
   static const _profileCustomPrefsKey = 'profile.customPrefs';
   static const _savedThreadsKey = 'chat.savedThreads.v1';
+  static const _engineModeKey = 'engine.mode';
+  static const _localeKey = 'appearance.locale';
+  static const _platformStateKey = 'platform.state.v1';
   static const _maxRecent = 10;
 
   final SharedPreferencesAsync _prefs;
@@ -99,4 +102,15 @@ class SettingsRepository {
 
   Future<String?> savedThreadsJson() => _prefs.getString(_savedThreadsKey);
   Future<void> setSavedThreadsJson(String json) => _prefs.setString(_savedThreadsKey, json);
+
+  // ── Engine Mode, Locale & Platform State ──────────────────────────────────
+
+  Future<String?> engineMode() => _prefs.getString(_engineModeKey);
+  Future<void> setEngineMode(String mode) => _prefs.setString(_engineModeKey, mode);
+
+  Future<String?> localeCode() => _prefs.getString(_localeKey);
+  Future<void> setLocaleCode(String code) => _prefs.setString(_localeKey, code);
+
+  Future<String?> platformStateJson() => _prefs.getString(_platformStateKey);
+  Future<void> setPlatformStateJson(String json) => _prefs.setString(_platformStateKey, json);
 }
