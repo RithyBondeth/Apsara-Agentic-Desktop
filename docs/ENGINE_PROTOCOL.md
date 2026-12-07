@@ -32,9 +32,10 @@ the user answers.
 | `type` | Fields | Meaning |
 | --- | --- | --- |
 | `state` | `state` (`planning` · `executing` · `verifying`) | Run lifecycle change |
+| `thinking_delta` | `text, durationSeconds` | Model narration sent alongside tool calls; `durationSeconds` is time since the turn started |
 | `text_delta` | `text` | Streamed assistant text |
 | `tool_call` | `callId, name, summary` | Tool started |
-| `tool_result` | `callId, ok, summary` | Tool finished |
+| `tool_result` | `callId, ok, summary` | Tool finished; `callId` matches its `tool_call` (the model's tool-call id when the provider supplies one) |
 | `error` | `message, hint?` | Recoverable or fatal error |
 | `done` | `outcome` (`completed_verified` · `completed_unverified` · `completed` · `blocked` · `failed` · `cancelled`) | Turn finished |
 
@@ -46,12 +47,17 @@ Desktop responds with `{decision: "approve" | "approve_always" | "deny"}`.
 Mirrors `ConsoleUI.confirm_action()`; `approve_always` is only honored when
 `allowAlways` is true (reversible workspace actions).
 
+An unanswered request is denied after 300 seconds. `turn/cancel` for the
+active turn (and `shutdown`) denies every outstanding approval request
+immediately, and the cancelled turn sends no further approval requests; a
+late answer to a denied request is ignored.
+
 ## Errors
 
 Standard JSON-RPC error codes, plus:
 
 | Code | Meaning |
 | --- | --- |
-| `-32001` | Missing provider key (`data.provider`) |
+| `-32001` | Missing provider key, returned by `turn/start` before a turn begins (`data: {provider, model, envVars}`) |
 | `-32002` | Turn already running |
 | `-32003` | Unknown turn |

@@ -14,6 +14,9 @@ typedef TransportFactory = Future<EngineTransport> Function(String workspace);
 
 enum EngineMode { process, mock }
 
+/// `turn/start` error code for a missing provider key (docs/ENGINE_PROTOCOL.md).
+const missingProviderKeyCode = -32001;
+
 /// Single source of truth for the engine connection.
 class EngineRepository {
   EngineRepository({
@@ -106,8 +109,16 @@ class EngineRepository {
   /// closes after a [TurnDone] event.
   Future<(String, Stream<AgentEvent>)> startTurn({required String sessionId, required String text}) async {
     final controller = StreamController<AgentEvent>();
-    final result =
-        await _requirePeer().sendRequest('turn/start', {'sessionId': sessionId, 'text': text}) as Map<String, Object?>;
+    final Map<String, Object?> result;
+    try {
+      result =
+          await _requirePeer().sendRequest('turn/start', {'sessionId': sessionId, 'text': text}) as Map<String, Object?>;
+    } on JsonRpcError catch (error) {
+      if (error.code == missingProviderKeyCode) {
+        throw StateError('${error.message} You can also add a provider key in Settings (⌘,).');
+      }
+      rethrow;
+    }
     final turnId = result['turnId'] as String;
     _turns[turnId] = controller;
     // Events may arrive before the turn/start response; replay them.
