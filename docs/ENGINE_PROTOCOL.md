@@ -17,13 +17,47 @@ the user answers.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `{protocolVersion: 0, client: {name, version}}` | `{protocolVersion, engine: {name, version}, workspace, model}` |
-| `models/list` | `{}` | `{models: [{id, label, provider, free}]}` |
+| `initialize` | `{protocolVersion: 0, client: {name, version}}` | `{protocolVersion, engine: {name, version}, workspace, model, modes}` |
+| `providers/list` | `{}` | `{providers: [Provider]}` |
+| `providers/setKey` | `{provider, key}` | `{provider: Provider, warning}` |
+| `providers/removeKey` | `{provider}` | `{provider: Provider}` |
+| `models/list` | `{}` | `{models: [Model]}`, strongest level first |
 | `models/select` | `{id}` | `{model}` |
-| `turn/start` | `{sessionId, text}` | `{turnId}` (events follow as notifications) |
+| `turn/start` | `{sessionId, text, history?, mode?}` | `{turnId}` (events follow as notifications) |
 | `turn/cancel` | `{turnId}` | `{cancelled: bool}` |
-| `turn/undo` | `{turnId}` | `{restored: [path], conflicts: [path]}` |
+| `checkpoints/list` | `{}` | `{checkpoints: [{turnId, title, createdAt, files: [path], reverted}]}`, newest first |
+| `turn/undo` | `{turnId}` (from `turn/start` or `checkpoints/list`) | `{restored: [path], removed: [path], conflicts: [path]}` |
 | `shutdown` | `{}` | `{}` |
+
+`mode` is `chat` (default), `plan`, or `agent`. In `plan` the engine refuses every
+tool that changes files or runs commands or project code, and the model is told to
+reply with a plan. `chat` and `agent` currently behave the same: both ask before
+changing anything. An unknown mode is refused with `-32602`. An engine that doesn't
+list `plan` in `modes` ignores `mode`, so the desktop must not send plan turns to it.
+
+`Provider` is `{id, name, envVar, local, ready, source, defaultModel}` and never
+contains the key. `source` is `stored`, `environment` (the shell or the project's
+`.env`), or empty. The engine stores keys in `~/.apsara/credentials.json`, readable
+only by the user. An environment key takes priority, so `providers/setKey` is refused
+with `-32004` while one is set. `warning` is non-empty when the saved key doesn't
+match the provider's usual format; keys are not checked with the provider.
+
+`Model` is `{id, label, provider, free, level, price, contextWindow, description,
+keyReady, available, note}`. `level` is `frontier`, `balanced`, `economy`, `local`,
+or `legacy`; retired models are left out. `keyReady` is false when the provider's
+API key is missing. `available` is false when a model can't be selected yet, and
+`note` says why (for a local model: Ollama isn't running, or the `ollama pull`
+command to run). The engine looks for local models on every call, so ask again to
+refresh. `models/select` refuses a model that can't be used with `-32602`.
+
+Engine sessions last as long as the process. `history` is a list of
+`{role: "user" | "assistant", content}` that **replaces** what the engine
+remembers of the session before the new prompt is added. The desktop sends it
+after a reconnect, and when a chat was edited, retried, or branched; an empty
+list clears the session. Stopped and failed turns stay in the session.
+
+`turn/undo` leaves files alone when they changed after the turn and returns them
+in `conflicts`. It is refused with `-32002` while a turn is running.
 
 ## Engine → desktop notifications
 
@@ -44,7 +78,8 @@ the user answers.
 `approval/request` — `{turnId, action, title, detail, allowAlways}`
 
 Desktop responds with `{decision: "approve" | "approve_always" | "deny"}`.
-Mirrors `ConsoleUI.confirm_action()`; `approve_always` is only honored when
+For file changes `detail` is the complete unified diff; anything shortened says so
+in the text. Mirrors `ConsoleUI.confirm_action()`; `approve_always` is only honored when
 `allowAlways` is true (reversible workspace actions).
 
 An unanswered request is denied after 300 seconds. `turn/cancel` for the

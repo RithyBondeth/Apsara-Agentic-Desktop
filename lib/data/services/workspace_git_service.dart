@@ -4,62 +4,71 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/models/workspace_changes.dart';
 
-/// Reads working-tree `git status` / `git diff` for real repositories and provides
-/// rich showcase changes & turn checkpoints when running in preview mode.
+/// What the Changes pane shows. [isDemo] marks showcase data that is not on disk.
+typedef GitSnapshot = ({String? branch, List<WorkspaceFileChange> changes, bool isDemo});
+
+/// Reads and changes the working tree of real repositories. Showcase changes are
+/// returned only when no folder exists to inspect. All paths are relative to
+/// the workspace folder, which may sit below the repository root.
 abstract final class WorkspaceGitService {
-  static Future<(String? branch, List<WorkspaceFileChange> changes)> inspectWorkspace(
+  static const _maxListedChanges = 40;
+
+  static Future<GitSnapshot> inspectWorkspace(
     String? workspacePath, {
     bool allowDemoFallback = true,
   }) async {
-    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
-    if (!isFlutterTest && workspacePath != null && workspacePath.isNotEmpty) {
-      var dir = Directory(workspacePath);
-      if (!dir.existsSync()) {
-        final sibling = Directory('/Users/bondeth/Projects/Apsara Agentic/${p.basename(workspacePath)}');
-        if (sibling.existsSync()) dir = sibling;
-      }
-      if (dir.existsSync()) {
-        final real = await _inspectRealGit(dir.path);
-        if (real != null && (real.$2.isNotEmpty || !allowDemoFallback)) {
-          return real;
-        }
-        if (real != null && allowDemoFallback) {
-          // Real repo is clean; provide branch name + demo changes if in demo showcase
-          return (real.$1, _demoChanges());
-        }
-      }
+    if (workspacePath != null && workspacePath.isNotEmpty && Directory(workspacePath).existsSync()) {
+      final real = await _inspectRealGit(workspacePath);
+      return (branch: real?.$1, changes: real?.$2 ?? const <WorkspaceFileChange>[], isDemo: false);
     }
     return allowDemoFallback
-        ? ('feat/stdio-rpc-server', _demoChanges())
-        : (null, const <WorkspaceFileChange>[]);
+        ? (branch: 'feat/stdio-rpc-server', changes: _demoChanges(), isDemo: true)
+        : (branch: null, changes: const <WorkspaceFileChange>[], isDemo: false);
+  }
+
+  /// File names are data: `[id].tsx` must not act as a glob.
+  static Future<ProcessResult> _git(String root, List<String> args) =>
+      Process.run('git', ['--literal-pathspecs', ...args], workingDirectory: root);
+
+  static String _failure(ProcessResult result) {
+    final err = (result.stderr as String).trim();
+    final out = (result.stdout as String).trim();
+    return err.isNotEmpty ? err : (out.isNotEmpty ? out : 'Git failed (exit code ${result.exitCode}).');
   }
 
   static Future<(String?, List<WorkspaceFileChange>)?> _inspectRealGit(String root) async {
     try {
-      final branchRes = await Process.run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], workingDirectory: root);
-      if (branchRes.exitCode != 0) return null;
-      final branch = (branchRes.stdout as String).trim();
+      final prefixRes = await _git(root, ['rev-parse', '--show-prefix']);
+      if (prefixRes.exitCode != 0) return null;
+      final prefix = (prefixRes.stdout as String).trimRight();
+      final branchRes = await _git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+      final branch = branchRes.exitCode == 0 ? (branchRes.stdout as String).trim() : 'HEAD';
 
-      final statusRes = await Process.run('git', ['status', '--porcelain'], workingDirectory: root);
+      final statusRes = await _git(root, ['status', '--porcelain=v1', '-z', '--', '.']);
       if (statusRes.exitCode != 0) return (branch, const <WorkspaceFileChange>[]);
 
-      final lines = (statusRes.stdout as String)
-          .split('\n')
-          .map((l) => l.trimRight())
-          .where((l) => l.length >= 4)
-          .toList();
-      if (lines.isEmpty) return (branch, const <WorkspaceFileChange>[]);
+      String local(String path) => path.startsWith(prefix) ? path.substring(prefix.length) : path;
 
+      final fields = (statusRes.stdout as String).split('\u0000');
       final changes = <WorkspaceFileChange>[];
-      for (final line in lines.take(40)) {
-        final xy = line.substring(0, 2);
-        final relPath = line.substring(3).trim();
+      for (var i = 0; i < fields.length && changes.length < _maxListedChanges; i++) {
+        final entry = fields[i];
+        if (entry.length < 4) continue;
+        final xy = entry.substring(0, 2);
+        final relPath = local(entry.substring(3));
+        String? previousPath;
+        if (xy.contains('R') || xy.contains('C')) {
+          // The next field is the source path.
+          i++;
+          if (xy.contains('R') && i < fields.length) previousPath = local(fields[i]);
+        }
+        final conflicted = xy.contains('U') || xy == 'AA' || xy == 'DD';
         final kind = xy.contains('?')
             ? GitChangeKind.untracked
-            : xy.contains('A')
-                ? GitChangeKind.added
-                : xy.contains('D')
-                    ? GitChangeKind.deleted
+            : xy.contains('D')
+                ? GitChangeKind.deleted
+                : xy.contains('A') || xy.contains('C')
+                    ? GitChangeKind.added
                     : GitChangeKind.modified;
 
         var diffText = '';
@@ -68,16 +77,19 @@ abstract final class WorkspaceGitService {
         if (kind == GitChangeKind.untracked) {
           final f = File(p.join(root, relPath));
           if (f.existsSync() && f.lengthSync() < 32000) {
-            final content = await f.readAsString();
-            final contentLines = content.split('\n');
-            adds = contentLines.length;
-            diffText = [
-              '@@ -0,0 +1,${contentLines.length} @@',
-              for (final cl in contentLines) '+$cl',
-            ].join('\n');
+            try {
+              final contentLines = (await f.readAsString()).split('\n');
+              adds = contentLines.length;
+              diffText = [
+                '@@ -0,0 +1,${contentLines.length} @@',
+                for (final cl in contentLines) '+$cl',
+              ].join('\n');
+            } on FileSystemException {
+              // Binary file: listed without a preview.
+            }
           }
         } else {
-          final diffRes = await Process.run('git', ['diff', 'HEAD', '--', relPath], workingDirectory: root);
+          final diffRes = await _git(root, ['diff', 'HEAD', '--', ?previousPath, relPath]);
           diffText = (diffRes.stdout as String).trimRight();
           for (final dl in diffText.split('\n')) {
             if (dl.startsWith('+') && !dl.startsWith('+++')) adds++;
@@ -87,6 +99,8 @@ abstract final class WorkspaceGitService {
 
         changes.add(WorkspaceFileChange(
           path: relPath,
+          previousPath: previousPath,
+          conflicted: conflicted,
           kind: kind,
           additions: adds,
           deletions: dels,
@@ -99,50 +113,74 @@ abstract final class WorkspaceGitService {
     }
   }
 
-  /// Stages [paths] (or all working-tree changes when null/empty) and commits with [message].
-  /// On real local Git repositories this executes `git add` + `git commit`; in preview/test mode
-  /// it returns a clean simulated confirmation so the UI stays deterministic.
-  static Future<(bool ok, String message)> stageAndCommit({
-    required String? workspacePath,
+  /// Commits exactly [changes]. Anything else the user staged stays staged.
+  static Future<(bool ok, String message)> commit({
+    required String workspacePath,
     required String message,
-    List<String>? paths,
+    required List<WorkspaceFileChange> changes,
   }) async {
     final trimmed = message.trim();
-    if (trimmed.isEmpty) {
-      return (false, 'Enter a commit message first.');
-    }
-    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
-    if (!isFlutterTest && workspacePath != null && workspacePath.isNotEmpty) {
-      var dir = Directory(workspacePath);
-      if (!dir.existsSync()) {
-        final sibling = Directory('/Users/bondeth/Projects/Apsara Agentic/${p.basename(workspacePath)}');
-        if (sibling.existsSync()) dir = sibling;
+    if (trimmed.isEmpty) return (false, 'Enter a commit message first.');
+    if (changes.isEmpty) return (false, 'No changes to commit.');
+    try {
+      final untracked = [
+        for (final c in changes)
+          if (c.kind == GitChangeKind.untracked) c.path,
+      ];
+      if (untracked.isNotEmpty) {
+        final addRes = await _git(workspacePath, ['add', '--', ...untracked]);
+        if (addRes.exitCode != 0) return (false, _failure(addRes));
       }
-      if (dir.existsSync() && Directory(p.join(dir.path, '.git')).existsSync()) {
-        try {
-          final addArgs = (paths != null && paths.isNotEmpty) ? ['add', '--', ...paths] : ['add', '-A'];
-          final addRes = await Process.run('git', addArgs, workingDirectory: dir.path);
-          if (addRes.exitCode != 0) {
-            return (false, (addRes.stderr as String).trim());
-          }
-          final commitRes = await Process.run('git', ['commit', '-m', trimmed], workingDirectory: dir.path);
-          if (commitRes.exitCode != 0) {
-            final err = (commitRes.stderr as String).trim();
-            final out = (commitRes.stdout as String).trim();
-            return (false, err.isNotEmpty ? err : out);
-          }
-          final firstLine = (commitRes.stdout as String).trim().split('\n').first;
-          return (true, firstLine.isEmpty ? 'Committed "$trimmed"' : firstLine);
-        } on ProcessException catch (e) {
-          return (false, 'Git failed: ${e.message}');
-        }
-      }
+      final commitRes = await _git(workspacePath, [
+        'commit',
+        '--only',
+        '-m',
+        trimmed,
+        '--',
+        for (final c in changes) ...[?c.previousPath, c.path],
+      ]);
+      if (commitRes.exitCode != 0) return (false, _failure(commitRes));
+      final firstLine = (commitRes.stdout as String).trim().split('\n').first;
+      return (true, firstLine.isEmpty ? 'Committed "$trimmed"' : firstLine);
+    } on ProcessException catch (e) {
+      return (false, 'Git failed: ${e.message}');
     }
-    final count = paths?.length ?? 0;
-    return (
-      true,
-      count > 0 ? 'Committed $count file(s): "$trimmed"' : 'Committed changes: "$trimmed"',
-    );
+  }
+
+  /// Permanently returns [change] to its last committed state. New files are deleted.
+  static Future<(bool ok, String message)> discard({
+    required String workspacePath,
+    required WorkspaceFileChange change,
+  }) async {
+    final name = p.basename(change.path);
+    if (change.conflicted) return (false, 'Resolve the merge conflict in $name first.');
+    final previous = change.previousPath;
+    final steps = [
+      if (previous != null) ...[
+        ['restore', '--source=HEAD', '--staged', '--worktree', '--', previous],
+        ['rm', '-f', '-r', '--', change.path],
+      ] else if (change.kind == GitChangeKind.untracked)
+        ['clean', '-f', '-d', '--', change.path]
+      else if (change.kind == GitChangeKind.added)
+        ['rm', '-f', '--', change.path]
+      else
+        ['restore', '--source=HEAD', '--staged', '--worktree', '--', change.path],
+    ];
+    try {
+      for (final step in steps) {
+        final res = await _git(workspacePath, step);
+        if (res.exitCode != 0) return (false, _failure(res));
+      }
+      // `git clean` succeeds without deleting nested repositories.
+      if (change.kind == GitChangeKind.untracked &&
+          FileSystemEntity.typeSync(p.join(workspacePath, change.path), followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        return (false, '$name could not be fully deleted.');
+      }
+      return (true, 'Discarded changes in $name');
+    } on ProcessException catch (e) {
+      return (false, 'Git failed: ${e.message}');
+    }
   }
 
   static List<WorkspaceFileChange> _demoChanges() => const [
