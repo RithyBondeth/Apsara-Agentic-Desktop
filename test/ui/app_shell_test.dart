@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:apsara_desktop/app.dart';
 import 'package:apsara_desktop/data/repositories/engine_repository.dart';
 import 'package:apsara_desktop/data/repositories/settings_repository.dart';
 import 'package:apsara_desktop/data/services/mock_engine_transport.dart';
 import 'package:apsara_desktop/data/services/native_file_drop_service.dart';
 import 'package:apsara_desktop/data/services/workspace_indexer_service.dart';
+import 'package:apsara_desktop/domain/models/engine_info.dart';
 import 'package:apsara_desktop/domain/models/platform_models.dart';
 import 'package:apsara_desktop/main_config.dart';
 import 'package:apsara_desktop/ui/core/code/code_theme.dart';
@@ -14,6 +17,7 @@ import 'package:apsara_desktop/ui/core/widgets/apsara_widgets.dart';
 import 'package:apsara_desktop/ui/features/browser/view_models/browser_view_model.dart';
 import 'package:apsara_desktop/ui/features/chat/view_models/chat_view_model.dart';
 import 'package:apsara_desktop/ui/features/chat/views/chat_view.dart';
+import 'package:apsara_desktop/ui/features/chat/views/composer.dart';
 import 'package:apsara_desktop/ui/features/platform/view_models/platform_view_model.dart';
 import 'package:apsara_desktop/ui/features/settings/view_models/preferences_view_model.dart';
 import 'package:apsara_desktop/ui/features/shell/views/app_shell.dart';
@@ -612,5 +616,108 @@ void main() {
     await tester.tap(find.text('Commit all'));
     await tester.pumpAndSettle();
     expect(find.text('Working tree clean'), findsOneWidget);
+  });
+
+  testWidgets('model picker groups models by level and blocks ones that are not ready', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final picked = <String>[];
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: Composer(
+            enabled: true,
+            running: false,
+            workspacePath: null,
+            extendedThinking: false,
+            responseStyle: ResponseStyle.values.first,
+            connectors: const [],
+            onToggleThinking: () {},
+            onSelectStyle: (_) {},
+            onToggleConnector: (_) {},
+            onPickWorkspace: null,
+            models: const [
+              EngineModel(id: 'a/top', label: 'Top', provider: 'a', free: false, level: ModelLevel.frontier, price: r'$4/$20'),
+              EngineModel(id: 'b/cheap', label: 'Cheap', provider: 'b', free: false, level: ModelLevel.economy, keyReady: false),
+              EngineModel(
+                id: 'ollama/x',
+                label: 'Local X',
+                provider: 'ollama',
+                free: true,
+                level: ModelLevel.local,
+                available: false,
+                note: 'Ollama is not running on this computer',
+              ),
+            ],
+            selectedModel: 'old/retired-model',
+            onSelectModel: picked.add,
+            onSend: (_) {},
+            onStop: () {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // A model missing from the list is named, not replaced by the first one.
+    expect(find.text('retired-model'), findsOneWidget);
+
+    await tester.tap(find.text('retired-model'));
+    await tester.pumpAndSettle();
+    expect(find.text('Frontier'), findsOneWidget);
+    expect(find.text('Fast & low cost'), findsOneWidget);
+    expect(find.text('On this computer'), findsOneWidget);
+    expect(find.text('Balanced'), findsNothing);
+    expect(find.text('Needs an API key'), findsOneWidget);
+
+    await tester.tap(find.text('Local X'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(picked, isEmpty);
+
+    await tester.tap(find.text('Top'));
+    await tester.pumpAndSettle();
+    expect(picked, ['a/top']);
+  });
+
+  testWidgets('Settings saves a provider key through the engine and never shows it', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final settings = SettingsRepository(SharedPreferencesAsync());
+    await settings.setEngineMode(EngineMode.process.name);
+
+    await tester.pumpWidget(ApsaraApp(
+      config: const AppConfig(engineMode: EngineMode.process),
+      settings: settings,
+      engine: EngineRepository(
+        initialMode: EngineMode.process,
+        transportFactory: (ws) async => MockEngineTransport(workspace: ws),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final shell = tester.element(find.byType(AppShell));
+    shell.read<PlatformViewModel>().openSettings(tab: 2);
+    await tester.pumpAndSettle();
+    expect(find.text('Open a project to manage API keys.'), findsOneWidget);
+
+    unawaited(shell.read<WorkspaceViewModel>().open('/tmp/project'));
+    await tester.pumpAndSettle();
+    expect(find.text('Key set'), findsNothing);
+
+    await tester.tap(find.text('Add key').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Paste your API key first.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'secret-key');
+    await tester.tap(find.text('Save key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Key set'), findsOneWidget);
+    expect(find.textContaining('secret'), findsNothing);
   });
 }

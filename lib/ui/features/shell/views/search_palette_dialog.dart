@@ -316,7 +316,7 @@ class _SearchPaletteDialogState extends State<SearchPaletteDialog> {
           accentIcon: thread.starred,
           onSelect: () => closeAndRun(() {
             platform.setSection(NavSection.chat);
-            widget.chat.selectThread(thread.id);
+            openThread(widget.workspaces, widget.chat, thread.id);
           }),
         ),
     ];

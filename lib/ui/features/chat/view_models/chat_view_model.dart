@@ -70,16 +70,27 @@ class ConversationThread {
         ],
       };
 
-  static ConversationThread fromJson(Map<String, dynamic> json) => ConversationThread(
+  static ConversationThread fromJson(Map<String, dynamic> json) {
+    final seen = <String>{};
+    final messages = <ChatMessage>[];
+    for (final raw in (json['messages'] as List? ?? const [])) {
+      if (raw is! Map<String, dynamic>) continue;
+      // Earlier versions reused ids after a restart; edits need them unique.
+      final base = raw['id'] as String? ?? 'm';
+      var id = base;
+      for (var n = 1; !seen.add(id); n++) {
+        id = '$base-r$n';
+      }
+      messages.add(ChatMessage.fromJson({...raw, 'id': id}));
+    }
+    return ConversationThread(
         id: json['id'] as String? ?? 'thread-${DateTime.now().microsecondsSinceEpoch}',
         title: json['title'] as String? ?? 'Untitled chat',
         updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
         starred: json['starred'] as bool? ?? false,
-        messages: [
-          for (final raw in (json['messages'] as List? ?? const []))
-            if (raw is Map<String, dynamic>) ChatMessage.fromJson(raw),
-        ],
+        messages: messages,
       );
+  }
 }
 
 /// Conversation state, per-workspace thread history, composer modes, persistence,
@@ -116,6 +127,11 @@ class ChatViewModel extends ChangeNotifier {
   ];
 
   int _counter = 0;
+
+  /// Threads whose history the connected engine already holds. Others send
+  /// their history along with the next prompt.
+  final Set<String> _syncedThreads = {};
+  int _syncedConnection = -1;
   int _composerFocusTick = 0;
   bool _disposed = false;
   List<ArtifactItem>? _cachedArtifacts;
@@ -182,6 +198,34 @@ class ChatViewModel extends ChangeNotifier {
   }
 
   static String _newSessionId() => 'session-${DateTime.now().microsecondsSinceEpoch}';
+
+  String _newMessageId() => 'm${DateTime.now().microsecondsSinceEpoch}-${_counter++}';
+
+  bool _engineKnows(ConversationThread thread) {
+    if (_syncedConnection != _engine.connectionId) {
+      _syncedConnection = _engine.connectionId;
+      _syncedThreads.clear();
+    }
+    return _syncedThreads.contains(thread.id);
+  }
+
+  static String _wirePrompt(String text, List<PromptAttachment> attachments) => attachments.isEmpty
+      ? text
+      : '$text\n\n[Attached files: ${attachments.map((a) => a.path).join(", ")}]';
+
+  static Map<String, String> _wireMessage(ChatMessage m) {
+    if (m.role == MessageRole.user) {
+      return {'role': 'user', 'content': _wirePrompt(m.text, m.attachments)};
+    }
+    return {
+      'role': 'assistant',
+      'content': [
+        if (m.tools.isNotEmpty)
+          '[Earlier tool activity: ${m.tools.map((t) => '${t.name} (${t.result ?? t.summary})').join('; ')}]',
+        if (m.text.trim().isNotEmpty) m.text else '[No reply: this turn ended early.]',
+      ].join('\n\n'),
+    };
+  }
 
   static String _deriveTitle(String prompt) {
     final firstLine = prompt.split('\n').first.trim();
@@ -272,23 +316,33 @@ class ChatViewModel extends ChangeNotifier {
         ..insert(0, thread);
     }
 
+    final history = _engineKnows(thread) ? null : [for (final m in thread.messages) _wireMessage(m)];
     thread.messages.add(ChatMessage(
-      id: 'm${_counter++}',
+      id: _newMessageId(),
       role: MessageRole.user,
       text: effectiveText,
       attachments: List.unmodifiable(attachments),
     ));
     final assistantIndex = thread.messages.length;
-    thread.messages.add(ChatMessage(id: 'm${_counter++}', role: MessageRole.assistant));
+    thread.messages.add(ChatMessage(id: _newMessageId(), role: MessageRole.assistant));
     _notify();
 
-    final wirePrompt = attachments.isEmpty
-        ? effectiveText
-        : '$effectiveText\n\n[Attached files: ${attachments.map((a) => a.path).join(", ")}]';
-
     try {
+      final engineWorkspace = _engine.workspace;
+      if (_currentBucket != _defaultBucket && engineWorkspace != null && engineWorkspace != _currentBucket) {
+        throw StateError(
+          'This chat belongs to $_currentBucket, but Apsara is connected to $engineWorkspace. '
+          'Open that project and try again.',
+        );
+      }
       _turnStartedAt = DateTime.now();
-      final (turnId, events) = await _engine.startTurn(sessionId: thread.id, text: wirePrompt);
+      final (turnId, events) = await _engine.startTurn(
+        sessionId: thread.id,
+        text: _wirePrompt(effectiveText, attachments),
+        history: history,
+        mode: _executionMode,
+      );
+      _syncedThreads.add(thread.id);
       _activeTurnId = turnId;
       final boundThread = thread;
       _turnSub = events.listen(
@@ -314,6 +368,7 @@ class ChatViewModel extends ChangeNotifier {
         onDone: _endTurn,
       );
     } catch (e) {
+      _syncedThreads.remove(thread.id);
       thread.messages[assistantIndex] = thread.messages[assistantIndex]
           .apply(ErrorEvent(e.toString().replaceFirst('Bad state: ', '')))
           .apply(const TurnDone(TurnOutcome.failed));
@@ -376,6 +431,7 @@ class ChatViewModel extends ChangeNotifier {
     final thread = _activeThread;
     if (isRunning || thread == null || thread.messages.length < 2) return;
     if (thread.messages.last.role != MessageRole.assistant) return;
+    _syncedThreads.remove(thread.id);
     thread.messages.removeLast();
     final lastUser = thread.messages.removeLast();
     await send(lastUser.text, attachments: lastUser.attachments);
@@ -389,6 +445,7 @@ class ChatViewModel extends ChangeNotifier {
     final index = thread.messages.indexWhere((m) => m.id == messageId && m.role == MessageRole.user);
     if (index == -1) return;
     final originalAttachments = thread.messages[index].attachments;
+    _syncedThreads.remove(thread.id);
     thread.messages.removeRange(index, thread.messages.length);
     if (index == 0) {
       thread.title = _deriveTitle(trimmed);
@@ -405,6 +462,14 @@ class ChatViewModel extends ChangeNotifier {
     _activeArtifact = null;
     _draftSessionId = _newSessionId();
     _notify();
+  }
+
+  /// Project folder that owns thread [id], or null when it has none.
+  String? workspaceForThread(String id) {
+    for (final entry in _threadsByWorkspace.entries) {
+      if (entry.key != _defaultBucket && entry.value.any((t) => t.id == id)) return entry.key;
+    }
+    return null;
   }
 
   void selectThread(String id) {

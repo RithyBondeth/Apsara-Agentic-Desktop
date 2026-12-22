@@ -23,6 +23,7 @@ class MockEngineTransport implements EngineTransport {
   late final JsonRpcPeer _server;
   final Map<String, bool> _cancelled = {};
   int _turnCounter = 0;
+  final Set<String> _keyed = {};
   String _model = 'opencode/space-bunny-free';
 
   @override
@@ -49,32 +50,74 @@ class MockEngineTransport implements EngineTransport {
             'engine': {'name': 'apsara-mock', 'version': '0.1.0'},
             'workspace': workspace,
             'model': _model,
+            'modes': const ['chat', 'plan', 'agent'],
           })
+      ..registerMethod('providers/list', (_) => {
+            'providers': [_provider('anthropic'), _provider('openai'), _provider('ollama')],
+          })
+      ..registerMethod('providers/setKey', (params) {
+        final id = params['provider'] as String? ?? '';
+        _keyed.add(id); // Remembers only that a key was given, not the key.
+        return {'provider': _provider(id), 'warning': ''};
+      })
+      ..registerMethod('providers/removeKey', (params) {
+        final id = params['provider'] as String? ?? '';
+        _keyed.remove(id);
+        return {'provider': _provider(id)};
+      })
       ..registerMethod('models/list', (_) => {
             'models': [
               {
+                'id': 'anthropic/claude-opus-5-6',
+                'label': 'Claude Opus 5.6',
+                'provider': 'anthropic',
+                'free': false,
+                'level': 'frontier',
+                'price': r'$4/$20 per 1M in/out',
+                'contextWindow': 1000000,
+                'description': 'Strong agentic coding',
+                'keyReady': true,
+                'available': true,
+                'note': '',
+              },
+              {
+                'id': 'anthropic/claude-sonnet-5-6',
+                'label': 'Claude Sonnet 5.6',
+                'provider': 'anthropic',
+                'free': false,
+                'level': 'balanced',
+                'price': r'$2/$10 per 1M in/out',
+                'contextWindow': 1000000,
+                'description': 'Balanced Claude for everyday coding',
+                'keyReady': true,
+                'available': true,
+                'note': '',
+              },
+              {
                 'id': 'opencode/space-bunny-free',
                 'label': 'Space Bunny',
-                'provider': 'OpenCode · Fast everyday coding',
+                'provider': 'opencode',
                 'free': true,
+                'level': 'economy',
+                'price': r'$0 promo',
+                'contextWindow': 1000000,
+                'description': 'Fast everyday coding',
+                'keyReady': true,
+                'available': true,
+                'note': '',
               },
               {
-                'id': 'anthropic/claude-sonnet-4',
-                'label': 'Claude Sonnet 4',
-                'provider': 'Anthropic · Smart, balanced reasoning',
-                'free': false,
-              },
-              {
-                'id': 'anthropic/claude-opus-4',
-                'label': 'Claude Opus 4',
-                'provider': 'Anthropic · Deepest coding & architecture',
-                'free': false,
-              },
-              {
-                'id': 'gemini/gemini-2.5-pro',
-                'label': 'Gemini 2.5 Pro',
-                'provider': 'Google · Long-context repository analysis',
-                'free': false,
+                'id': 'ollama/mimo-v2.6:9b',
+                'label': 'MiMo V2.6 9B (local)',
+                'provider': 'ollama',
+                'free': true,
+                'level': 'local',
+                'price': r'$0 provider cost',
+                'contextWindow': 262144,
+                'description': 'About 7 GB download',
+                'keyReady': true,
+                'available': false,
+                'note': 'Ollama is not running on this computer',
               },
             ],
           })
@@ -84,7 +127,7 @@ class MockEngineTransport implements EngineTransport {
       })
       ..registerMethod('turn/start', (params) {
         final turnId = 'turn-${++_turnCounter}';
-        unawaited(_runTurn(turnId, params['text'] as String? ?? ''));
+        unawaited(_runTurn(turnId, params['text'] as String? ?? '', readOnly: params['mode'] == 'plan'));
         return {'turnId': turnId};
       })
       ..registerMethod('turn/cancel', (params) {
@@ -92,7 +135,26 @@ class MockEngineTransport implements EngineTransport {
         _cancelled[turnId] = true;
         return {'cancelled': true};
       })
+      ..registerMethod('checkpoints/list', (_) => const {'checkpoints': <Object?>[]})
+      ..registerMethod('turn/undo', (_) => throw JsonRpcError(-32003, 'The preview engine has no turns to undo.'))
       ..registerMethod('shutdown', (_) => const <String, Object?>{});
+  }
+
+  Map<String, Object?> _provider(String id) {
+    final (name, envVar, model) = switch (id) {
+      'openai' => ('OpenAI', 'OPENAI_API_KEY', 'gpt-6.2-sol'),
+      'ollama' => ('Ollama (local)', '', 'ollama/mimo-v2.6:9b'),
+      _ => ('Anthropic', 'ANTHROPIC_API_KEY', 'anthropic/claude-sonnet-5-6'),
+    };
+    return {
+      'id': id,
+      'name': name,
+      'envVar': envVar,
+      'local': envVar.isEmpty,
+      'ready': _keyed.contains(id),
+      'source': _keyed.contains(id) ? 'stored' : '',
+      'defaultModel': model,
+    };
   }
 
   void _emit(String turnId, Map<String, Object?> event) =>
@@ -103,7 +165,7 @@ class MockEngineTransport implements EngineTransport {
     return _cancelled[turnId] != true && !_server.isClosed;
   }
 
-  Future<void> _runTurn(String turnId, String text) async {
+  Future<void> _runTurn(String turnId, String text, {bool readOnly = false}) async {
     _logs.add('[mock] turn $turnId: $text');
     _emit(turnId, {'type': 'state', 'state': 'planning'});
     if (!await _step(turnId)) return _finish(turnId, 'cancelled');
@@ -120,7 +182,7 @@ class MockEngineTransport implements EngineTransport {
     if (!await _step(turnId)) return _finish(turnId, 'cancelled');
     _emit(turnId, {'type': 'tool_result', 'callId': 'c1', 'ok': true, 'summary': '12 files indexed'});
 
-    final wantsEdit = RegExp(r'\b(edit|write|fix|change|create)\b', caseSensitive: false).hasMatch(text);
+    final wantsEdit = !readOnly && RegExp(r'\b(edit|write|fix|change|create)\b', caseSensitive: false).hasMatch(text);
     if (wantsEdit) {
       final result = await _server.sendRequest('approval/request', {
         'turnId': turnId,

@@ -12,7 +12,7 @@ import '../../../../domain/models/platform_models.dart';
 /// - Plugin Marketplace & Skills management + Custom MCP servers
 /// - E2EE Remote Coding via Phone (tunnel state, rotating pairing code, paired devices, mobile approvals)
 /// - Scheduled Background Automations
-/// - BYOK Model Provider credentials & custom project instructions
+/// - Custom project instructions
 class PlatformViewModel extends ChangeNotifier {
   PlatformViewModel({this._settings});
 
@@ -179,43 +179,6 @@ class PlatformViewModel extends ChangeNotifier {
     ),
   ];
 
-  List<ProviderCredential> _providers = const [
-    ProviderCredential(
-      id: 'opencode',
-      name: 'OpenCode',
-      subtitle: 'Space Bunny Free & coding routers',
-      envVar: 'OPENCODE_API_KEY',
-      maskedKey: 'oc-live-••••••••••••9a4f',
-      connected: true,
-    ),
-    ProviderCredential(
-      id: 'anthropic',
-      name: 'Anthropic',
-      subtitle: 'Claude Opus 4.5, Sonnet 4.5, Haiku',
-      envVar: 'ANTHROPIC_API_KEY',
-    ),
-    ProviderCredential(
-      id: 'google',
-      name: 'Google Gemini',
-      subtitle: 'Gemini 2.5 Pro & Flash',
-      envVar: 'GEMINI_API_KEY',
-    ),
-    ProviderCredential(
-      id: 'openai',
-      name: 'OpenAI',
-      subtitle: 'GPT-5, o3, Codex models',
-      envVar: 'OPENAI_API_KEY',
-    ),
-    ProviderCredential(
-      id: 'ollama',
-      name: 'Ollama (Local)',
-      subtitle: 'http://127.0.0.1:11434 · Offline models',
-      envVar: 'OLLAMA_HOST',
-      maskedKey: 'http://127.0.0.1:11434',
-      connected: true,
-    ),
-  ];
-
   bool get remoteRelayActive => _remoteRelayActive;
   bool get mobilePushApprovals => _mobilePushApprovals;
   bool get allowRemoteTerminal => _allowRemoteTerminal;
@@ -228,7 +191,6 @@ class PlatformViewModel extends ChangeNotifier {
   List<PairedDevice> get devices => List.unmodifiable(_devices);
   int get onlineDeviceCount => _remoteRelayActive ? _devices.where((d) => d.online).length : 0;
   List<AutomationJob> get automations => List.unmodifiable(_automations);
-  List<ProviderCredential> get providers => List.unmodifiable(_providers);
 
   void setSection(NavSection next) {
     if (_section == next) return;
@@ -521,21 +483,5 @@ class PlatformViewModel extends ChangeNotifier {
       ],
     };
     unawaited(repo.setPlatformStateJson(jsonEncode(payload)));
-  }
-
-  // ── BYOK Providers ────────────────────────────────────────────────────────
-
-  void updateProviderKey(String id, String rawKey) {
-    final trimmed = rawKey.trim();
-    final masked = trimmed.isEmpty
-        ? ''
-        : trimmed.length <= 8
-            ? '••••••••'
-            : '${trimmed.substring(0, 4)}••••••••${trimmed.substring(trimmed.length - 4)}';
-    _providers = [
-      for (final p in _providers)
-        p.id == id ? p.copyWith(maskedKey: masked, connected: trimmed.isNotEmpty) : p,
-    ];
-    notifyListeners();
   }
 }
