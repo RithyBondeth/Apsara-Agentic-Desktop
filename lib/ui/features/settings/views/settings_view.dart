@@ -5,7 +5,7 @@ import '../../../../data/repositories/engine_repository.dart';
 import '../../../../data/repositories/settings_repository.dart';
 import '../../../../data/services/demo_seed_data.dart';
 import '../../../../data/services/engine_transport.dart';
-import '../../../../domain/models/platform_models.dart';
+import '../../../../domain/models/engine_info.dart';
 import '../../../core/code/code_theme.dart';
 import '../../../core/code/syntax_code_block.dart';
 import '../../../core/i18n/app_strings.dart';
@@ -886,6 +886,9 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<WorkspaceViewModel>().refreshProviders();
+    });
     _settings.engineExecutable().then((v) {
       if (mounted) _cliCtrl.text = v ?? '';
       _probeCli(v);
@@ -928,47 +931,41 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
     super.dispose();
   }
 
-  Future<void> _promptKey(BuildContext context, ProviderCredential provider) async {
-    final ctrl = TextEditingController();
-    final saved = await showDialog<bool>(
+  Future<void> _promptKey(EngineProvider provider) async {
+    final message = await showDialog<String>(
+      context: context,
+      builder: (_) => _ProviderKeyDialog(
+        provider: provider,
+        onSave: (key) => context.read<WorkspaceViewModel>().saveProviderKey(provider, key),
+      ),
+    );
+    if (message != null && mounted) ApsaraToast.show(context, message, icon: Icons.key_rounded);
+  }
+
+  Future<void> _removeKey(EngineProvider provider) async {
+    final workspaces = context.read<WorkspaceViewModel>();
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          'Configure ${provider.name}',
+          'Remove the ${provider.name} key?',
           style: AppTheme.serifStyle(size: 19, wght: 510, color: ctx.tokens.ink),
         ),
-        content: SizedBox(
-          width: 410,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Stored locally in `~/.apsara/credentials.json` (${provider.envVar}). Zero cloud relay.',
-                style: AppTheme.sansStyle(size: 12.5, wght: 420, color: ctx.tokens.inkMuted),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                obscureText: provider.id != 'ollama',
-                style: AppTheme.monoStyle(size: 12.5, color: ctx.tokens.ink),
-                decoration: InputDecoration(
-                  labelText: provider.envVar,
-                  hintText: provider.id == 'ollama' ? 'http://127.0.0.1:11434' : 'Paste API key…',
-                ),
-              ),
-            ],
-          ),
+        content: Text(
+          'This deletes it from this computer. The key itself stays valid with ${provider.name}.',
+          style: AppTheme.sansStyle(size: 12.8, wght: 420, color: ctx.tokens.inkMuted),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save key')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Remove key')),
         ],
       ),
     );
-    if (saved == true) {
-      widget.platform.updateProviderKey(provider.id, ctrl.text);
+    if (confirmed != true) return;
+    try {
+      await workspaces.removeProviderKey(provider);
+    } catch (_) {
+      if (mounted) ApsaraToast.show(context, 'The key could not be removed.', isError: true);
     }
   }
 
@@ -977,6 +974,15 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
     final t = context.tokens;
     final l10n = context.l10n;
     final activeEngineMode = context.select<PreferencesViewModel, EngineMode>((p) => p.engineMode);
+    final workspaces = context.watch<WorkspaceViewModel>();
+    // The engine stores the keys, so there has to be a real one running.
+    final providerNotice = activeEngineMode == EngineMode.mock
+        ? 'Preview mode does not use API keys. Switch to the live CLI below to add yours.'
+        : workspaces.status != ConnectionStatus.connected
+            ? 'Open a project to manage API keys.'
+            : workspaces.providers == null
+                ? 'This version of the Apsara CLI cannot manage keys from here. Update it, or run `apsara login`.'
+                : null;
 
     return ListenableBuilder(
       listenable: widget.platform,
@@ -991,65 +997,19 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
                 Text('Bring-Your-Own-Key Providers', style: AppTheme.serifStyle(size: 18, wght: 520, color: t.ink)),
                 const SizedBox(height: 4),
                 Text(
-                  'Connect model providers directly. All completions stream straight between your Mac and your chosen provider.',
+                  'Keys are saved on this computer in ~/.apsara/credentials.json and sent only to the provider they belong to.',
                   style: AppTheme.sansStyle(size: 12.8, wght: 415, color: t.inkMuted),
                 ),
                 const SizedBox(height: 16),
-                for (final p in widget.platform.providers)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: t.canvas,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: t.border),
+                if (providerNotice != null)
+                  Text(providerNotice, style: AppTheme.sansStyle(size: 12.8, wght: 460, color: t.ink))
+                else
+                  for (final p in workspaces.providers ?? const <EngineProvider>[])
+                    _ProviderRow(
+                      provider: p,
+                      onEdit: () => _promptKey(p),
+                      onRemove: () => _removeKey(p),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(p.name, style: AppTheme.sansStyle(size: 13.5, wght: 550, color: t.ink)),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                                    decoration: BoxDecoration(
-                                      color: p.connected ? t.success.withValues(alpha: 0.14) : t.subtle,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      p.connected ? 'Connected' : 'Not set',
-                                      style: AppTheme.sansStyle(
-                                        size: 10.5,
-                                        wght: 540,
-                                        color: p.connected ? t.success : t.inkFaint,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                p.maskedKey.isEmpty ? p.subtitle : '${p.subtitle} · ${p.maskedKey}',
-                                style: AppTheme.sansStyle(size: 12, wght: 415, color: t.inkMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            minimumSize: Size.zero,
-                          ),
-                          onPressed: () => _promptKey(context, p),
-                          child: Text(p.connected ? 'Update' : 'Add key'),
-                        ),
-                      ],
-                    ),
-                  ),
               ],
             ),
           ),
@@ -1061,8 +1021,13 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
               children: [
                 Row(
                   children: [
-                    Text('Apsara Python CLI executable', style: AppTheme.serifStyle(size: 17.5, wght: 520, color: t.ink)),
-                    const Spacer(),
+                    Expanded(
+                      child: Text(
+                        'Apsara Python CLI executable',
+                        style: AppTheme.serifStyle(size: 17.5, wght: 520, color: t.ink),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
@@ -1147,6 +1112,156 @@ class _ProvidersAndCliTabState extends State<_ProvidersAndCliTab> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ProviderRow extends StatelessWidget {
+  const _ProviderRow({required this.provider, required this.onEdit, required this.onRemove});
+
+  final EngineProvider provider;
+  final VoidCallback onEdit;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final p = provider;
+    final fromEnvironment = p.source == 'environment';
+    final status = p.local ? (p.ready ? 'Running' : 'Not running') : (p.ready ? 'Key set' : 'Not set');
+    final detail = p.local
+        ? (p.ready ? 'No key needed' : 'No key needed. Open Ollama to use local models.')
+        : fromEnvironment
+            ? 'Set by ${p.envVar} in your shell or project .env. Change it there.'
+            : p.envVar;
+    final buttonStyle = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      minimumSize: Size.zero,
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: t.canvas,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: t.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(p.name, style: AppTheme.sansStyle(size: 13.5, wght: 550, color: t.ink)),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: p.ready ? t.success.withValues(alpha: 0.14) : t.subtle,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        status,
+                        style: AppTheme.sansStyle(size: 10.5, wght: 540, color: p.ready ? t.success : t.inkFaint),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(detail, style: AppTheme.sansStyle(size: 12, wght: 415, color: t.inkMuted)),
+              ],
+            ),
+          ),
+          if (!p.local && !fromEnvironment) ...[
+            if (p.ready) ...[
+              TextButton(onPressed: onRemove, child: const Text('Remove')),
+              const SizedBox(width: 6),
+            ],
+            OutlinedButton(style: buttonStyle, onPressed: onEdit, child: Text(p.ready ? 'Replace' : 'Add key')),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks for a key and stays open with the reason when the engine refuses it.
+class _ProviderKeyDialog extends StatefulWidget {
+  const _ProviderKeyDialog({required this.provider, required this.onSave});
+
+  final EngineProvider provider;
+  final Future<String> Function(String key) onSave;
+
+  @override
+  State<_ProviderKeyDialog> createState() => _ProviderKeyDialogState();
+}
+
+class _ProviderKeyDialogState extends State<_ProviderKeyDialog> {
+  final _ctrl = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_ctrl.text.trim().isEmpty) {
+      setState(() => _error = 'Paste your API key first.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final message = await widget.onSave(_ctrl.text);
+      if (mounted) Navigator.of(context).pop(message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Bad state: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      title: Text(
+        '${widget.provider.name} API key',
+        style: AppTheme.serifStyle(size: 19, wght: 510, color: t.ink),
+      ),
+      content: SizedBox(
+        width: 410,
+        child: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          onSubmitted: (_) => _save(),
+          style: AppTheme.monoStyle(size: 12.5, color: t.ink),
+          decoration: InputDecoration(
+            labelText: widget.provider.envVar,
+            hintText: 'Paste API key…',
+            errorText: _error,
+            errorMaxLines: 4,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save key')),
+      ],
     );
   }
 }

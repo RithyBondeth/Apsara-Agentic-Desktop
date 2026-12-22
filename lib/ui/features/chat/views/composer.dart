@@ -38,6 +38,7 @@ class Composer extends StatefulWidget {
     required this.onToggleConnector,
     required this.onPickWorkspace,
     required this.onSelectModel,
+    this.onRefreshModels,
     required this.onSend,
     required this.onStop,
     this.onSendWithAttachments,
@@ -64,6 +65,7 @@ class Composer extends StatefulWidget {
   final ValueChanged<String> onToggleConnector;
   final VoidCallback? onPickWorkspace;
   final ValueChanged<String>? onSelectModel;
+  final VoidCallback? onRefreshModels;
   final ValueChanged<String> onSend;
   final PromptSubmitCallback? onSendWithAttachments;
   final VoidCallback onStop;
@@ -604,6 +606,7 @@ class _ComposerState extends State<Composer> {
                           models: widget.models,
                           selectedModel: widget.selectedModel,
                           onSelected: widget.running ? null : widget.onSelectModel,
+                          onRefresh: widget.onRefreshModels,
                         ),
                         const SizedBox(width: 6),
                       ],
@@ -1366,11 +1369,13 @@ class _ClaudeModelSelector extends StatefulWidget {
     required this.models,
     required this.selectedModel,
     required this.onSelected,
+    this.onRefresh,
   });
 
   final List<EngineModel> models;
   final String? selectedModel;
   final ValueChanged<String>? onSelected;
+  final VoidCallback? onRefresh;
 
   @override
   State<_ClaudeModelSelector> createState() => _ClaudeModelSelectorState();
@@ -1382,7 +1387,10 @@ class _ClaudeModelSelectorState extends State<_ClaudeModelSelector> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final active = widget.models.where((m) => m.id == widget.selectedModel).firstOrNull ?? widget.models.first;
+    final selected = widget.selectedModel;
+    final active = widget.models.where((m) => m.id == selected).firstOrNull;
+    // A model the engine no longer lists still has to be named correctly.
+    final activeLabel = active?.label ?? (selected == null ? 'Select model' : selected.split('/').last);
 
     return PopupMenuButton<String>(
       enabled: widget.onSelected != null,
@@ -1390,67 +1398,35 @@ class _ClaudeModelSelectorState extends State<_ClaudeModelSelector> {
       offset: const Offset(0, -10),
       position: PopupMenuPosition.over,
       onSelected: widget.onSelected,
+      constraints: const BoxConstraints(maxWidth: 330, maxHeight: 480),
       itemBuilder: (context) => [
-        for (final m in widget.models)
-          PopupMenuItem<String>(
-            value: m.id,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: SizedBox(
-              width: 245,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                m.label,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.serifStyle(
-                                  size: 14.5,
-                                  wght: m.id == active.id ? 540 : 440,
-                                  color: t.ink,
-                                  height: 1.25,
-                                ),
-                              ),
-                            ),
-                            if (m.free) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: t.subtle,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  'Free',
-                                  style: AppTheme.sansStyle(size: 10.5, wght: 520, color: t.inkMuted),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          m.provider.isEmpty ? m.id : m.provider,
-                          style: AppTheme.sansStyle(size: 11.5, wght: 410, color: t.inkFaint, height: 1.25),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (m.id == active.id) Icon(Icons.check_rounded, size: 17, color: t.thinkingAccent),
-                ],
+        for (final level in ModelLevel.values)
+          if (widget.models.any((m) => m.level == level)) ...[
+            PopupMenuItem<String>(
+              enabled: false,
+              height: 30,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+              child: Text(
+                level.label,
+                style: AppTheme.sansStyle(size: 11.5, wght: 560, color: t.inkMuted),
               ),
             ),
-          ),
+            for (final m in widget.models)
+              if (m.level == level)
+                PopupMenuItem<String>(
+                  value: m.id,
+                  enabled: m.available,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  child: _ModelMenuRow(model: m, selected: m.id == selected),
+                ),
+          ],
       ],
       child: MouseRegion(
         cursor: widget.onSelected != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
+        onEnter: (_) {
+          setState(() => _hovered = true);
+          widget.onRefresh?.call();
+        },
         onExit: (_) => setState(() => _hovered = false),
         child: AnimatedContainer(
           duration: ClaudeMotion.fast,
@@ -1464,7 +1440,7 @@ class _ClaudeModelSelectorState extends State<_ClaudeModelSelector> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                active.label,
+                activeLabel,
                 style: AppTheme.serifStyle(
                   size: 13.8,
                   wght: 460,
@@ -1481,6 +1457,70 @@ class _ClaudeModelSelectorState extends State<_ClaudeModelSelector> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ModelMenuRow extends StatelessWidget {
+  const _ModelMenuRow({required this.model, required this.selected});
+
+  final EngineModel model;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final detail = [
+      if (model.provider.isNotEmpty) model.provider else model.id,
+      if (model.price.isNotEmpty) model.price,
+    ].join(' · ');
+    // What stands between the user and this model comes before its description.
+    final hint = !model.available
+        ? model.note
+        : !model.keyReady
+            ? 'Needs an API key'
+            : model.note.isNotEmpty
+                ? model.note
+                : model.description;
+
+    return SizedBox(
+      width: 290,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  model.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.serifStyle(
+                    size: 14.5,
+                    wght: selected ? 540 : 440,
+                    color: model.available ? t.ink : t.inkFaint,
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.sansStyle(size: 11.5, wght: 410, color: t.inkMuted, height: 1.25),
+                ),
+                if (hint.isNotEmpty)
+                  Text(
+                    hint,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.sansStyle(size: 11.5, wght: 410, color: t.inkFaint, height: 1.3),
+                  ),
+              ],
+            ),
+          ),
+          if (selected) Icon(Icons.check_rounded, size: 17, color: t.thinkingAccent),
+        ],
       ),
     );
   }

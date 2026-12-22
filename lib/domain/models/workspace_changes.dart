@@ -44,9 +44,17 @@ class WorkspaceFileChange {
     required this.additions,
     required this.deletions,
     required this.diff,
+    this.previousPath,
+    this.conflicted = false,
   });
 
   final String path;
+
+  /// Where a renamed file came from.
+  final String? previousPath;
+
+  /// Has unresolved merge conflicts.
+  final bool conflicted;
   final GitChangeKind kind;
   final int additions;
   final int deletions;
@@ -63,6 +71,27 @@ class TurnCheckpointSnapshot {
     required this.diffPreview,
     this.reverted = false,
   });
+
+  factory TurnCheckpointSnapshot.fromJson(Map<String, Object?> json) {
+    final files = [for (final f in json['files'] as List<Object?>? ?? const []) '$f'];
+    final created = DateTime.tryParse(json['createdAt'] as String? ?? '')?.toLocal();
+    final title = (json['title'] as String? ?? '').trim().split('\n').first;
+    return TurnCheckpointSnapshot(
+      turnId: json['turnId'] as String? ?? '',
+      title: title.isEmpty ? 'Agent turn' : title,
+      timestampLabel: created == null ? '' : _ageLabel(DateTime.now().difference(created)),
+      files: files,
+      diffPreview: files.length == 1 ? '1 path changed' : '${files.length} paths changed',
+      reverted: json['reverted'] as bool? ?? false,
+    );
+  }
+
+  static String _ageLabel(Duration age) {
+    if (age.inMinutes < 1) return 'just now';
+    if (age.inHours < 1) return '${age.inMinutes}m ago';
+    if (age.inDays < 1) return '${age.inHours}h ago';
+    return '${age.inDays}d ago';
+  }
 
   final String turnId;
   final String title;

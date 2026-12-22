@@ -2,7 +2,7 @@ enum NavSection { chat, browser, projects, plugins, automations, remote, setting
 
 enum AgentExecutionMode {
   chat('Chat', 'Conversational coding with tool approvals'),
-  plan('Plan', 'Drafts a step-by-step plan before touching files'),
+  plan('Plan', 'Reads the project and drafts a plan. Cannot change files or run commands'),
   agent('Agent', 'Autonomous multi-step execution in workspace');
 
   const AgentExecutionMode(this.label, this.description);
@@ -132,33 +132,6 @@ class AutomationJob {
         prompt: prompt,
         lastRun: lastRun ?? this.lastRun,
         enabled: enabled ?? this.enabled,
-      );
-}
-
-class ProviderCredential {
-  const ProviderCredential({
-    required this.id,
-    required this.name,
-    required this.subtitle,
-    required this.envVar,
-    this.maskedKey = '',
-    this.connected = false,
-  });
-
-  final String id;
-  final String name;
-  final String subtitle;
-  final String envVar;
-  final String maskedKey;
-  final bool connected;
-
-  ProviderCredential copyWith({String? maskedKey, bool? connected}) => ProviderCredential(
-        id: id,
-        name: name,
-        subtitle: subtitle,
-        envVar: envVar,
-        maskedKey: maskedKey ?? this.maskedKey,
-        connected: connected ?? this.connected,
       );
 }
 

@@ -1,5 +1,6 @@
 import 'package:apsara_desktop/data/repositories/engine_repository.dart';
 import 'package:apsara_desktop/data/services/mock_engine_transport.dart';
+import 'package:apsara_desktop/domain/models/engine_info.dart';
 import 'package:apsara_desktop/domain/models/agent_event.dart';
 import 'package:apsara_desktop/domain/models/approval_request.dart';
 import 'package:apsara_desktop/domain/models/chat_message.dart';
@@ -24,7 +25,15 @@ void main() {
       final info = await engine.connect('/tmp/project');
       expect(info.workspace, '/tmp/project');
       expect(info.model, isNotEmpty);
-      expect(await engine.listModels(), isNotEmpty);
+      final models = await engine.listModels();
+      expect(models.map((m) => m.level), [
+        ModelLevel.frontier,
+        ModelLevel.balanced,
+        ModelLevel.economy,
+        ModelLevel.local,
+      ]);
+      expect(models.last.available, isFalse);
+      expect(models.last.note, contains('not running'));
       await engine.dispose();
     });
 

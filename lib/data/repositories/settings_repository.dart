@@ -7,6 +7,7 @@ class SettingsRepository {
 
   static const _recentKey = 'workspaces.recent';
   static const _engineKey = 'engine.executable';
+  static const _engineModelKey = 'engine.model';
   static const _themeModeKey = 'appearance.themeMode';
   static const _chatSerifKey = 'appearance.chatSerif';
   static const _fontStyleKey = 'appearance.fontStyle';
@@ -53,6 +54,10 @@ class SettingsRepository {
       await _prefs.setString(_engineKey, path.trim());
     }
   }
+
+  /// Model the user last picked; the engine itself starts on its default.
+  Future<String?> engineModel() => _prefs.getString(_engineModelKey);
+  Future<void> setEngineModel(String id) => _prefs.setString(_engineModelKey, id);
 
   // ── Appearance & Code Theme ───────────────────────────────────────────────
 

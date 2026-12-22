@@ -26,6 +26,69 @@ class WorkspaceChangesPanel extends StatelessWidget {
   final ChatViewModel chat;
   final String? workspacePath;
 
+  static Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String body,
+    required String action,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title, style: AppTheme.serifStyle(size: 19, wght: 510, color: ctx.tokens.ink)),
+          content: SizedBox(
+            width: 380,
+            child: Text(body, style: AppTheme.sansStyle(size: 13, wght: 420, color: ctx.tokens.inkMuted)),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(action)),
+          ],
+        ),
+      ) ??
+      false;
+
+  static void _report(BuildContext context, (bool, String) result) => ApsaraToast.show(
+        context,
+        result.$2,
+        icon: result.$1 ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded,
+      );
+
+  Future<void> _discard(BuildContext context, String path) async {
+    final isNew = changesVm.changes.any(
+      (c) => c.path == path && (c.kind == GitChangeKind.untracked || c.kind == GitChangeKind.added),
+    );
+    if (!changesVm.isDemo &&
+        !await _confirm(
+          context,
+          title: 'Discard changes?',
+          body: isNew
+              ? '`$path` is new and will be deleted. This cannot be undone.'
+              : '`$path` will return to its last committed version. This cannot be undone.',
+          action: 'Discard',
+        )) {
+      return;
+    }
+    final result = await changesVm.discardFileChange(path);
+    if (context.mounted) _report(context, result);
+  }
+
+  Future<void> _undoTurn(BuildContext context, String turnId) async {
+    if (!changesVm.isDemo) {
+      if (chat.isRunning) return _report(context, (false, 'Stop the running turn first.'));
+      final ok = await _confirm(
+        context,
+        title: 'Undo this turn?',
+        body: 'Files this turn changed go back to how they were before it. '
+            'Files edited since then are left alone.',
+        action: 'Undo turn',
+      );
+      if (!ok) return;
+    }
+    final result = await changesVm.undoTurnCheckpoint(turnId);
+    if (context.mounted) _report(context, result);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -132,19 +195,8 @@ class WorkspaceChangesPanel extends StatelessWidget {
                       ? _CheckpointsList(
                           key: const ValueKey('checkpoints'),
                           checkpoints: changesVm.checkpoints,
-                          onUndo: (turnId) {
-                            final before = changesVm.checkpoints
-                                .where((c) => c.turnId == turnId)
-                                .firstOrNull
-                                ?.reverted ??
-                                false;
-                            changesVm.undoTurnCheckpoint(turnId);
-                            ApsaraToast.show(
-                              context,
-                              before ? 'Restored checkpoint $turnId' : 'Reverted checkpoint $turnId',
-                              icon: Icons.history_rounded,
-                            );
-                          },
+                          canRestore: changesVm.isDemo,
+                          onUndo: (turnId) => _undoTurn(context, turnId),
                         )
                       : _WorkingTreeDiffBody(
                           key: const ValueKey('changes'),
@@ -164,14 +216,7 @@ class WorkspaceChangesPanel extends StatelessWidget {
                             );
                             return ok;
                           },
-                          onDiscard: (path) {
-                            changesVm.discardFileChange(path);
-                            ApsaraToast.show(
-                              context,
-                              'Discarded changes in ${p.basename(path)}',
-                              icon: Icons.undo_rounded,
-                            );
-                          },
+                          onDiscard: (path) => _discard(context, path),
                           onReviewInChat: selected == null
                               ? null
                               : () => chat.send(
@@ -783,10 +828,14 @@ class _CheckpointsList extends StatelessWidget {
   const _CheckpointsList({
     super.key,
     required this.checkpoints,
+    required this.canRestore,
     required this.onUndo,
   });
 
   final List<TurnCheckpointSnapshot> checkpoints;
+
+  /// Only showcase turns can be re-applied; a real undo is one-way.
+  final bool canRestore;
   final ValueChanged<String> onUndo;
 
   @override
@@ -876,8 +925,9 @@ class _CheckpointsList extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Align(
+                if (canRestore || !cp.reverted) ...[
+                  const SizedBox(height: 12),
+                  Align(
                   alignment: Alignment.centerRight,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
@@ -889,6 +939,7 @@ class _CheckpointsList extends StatelessWidget {
                     label: Text(cp.reverted ? 'Restore turn' : 'Undo turn'),
                   ),
                 ),
+                ],
               ],
             ),
           ),

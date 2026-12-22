@@ -3,6 +3,8 @@ import 'dart:async';
 import '../../domain/models/agent_event.dart';
 import '../../domain/models/approval_request.dart';
 import '../../domain/models/engine_info.dart';
+import '../../domain/models/platform_models.dart';
+import '../../domain/models/workspace_changes.dart';
 import '../services/engine_transport.dart';
 import '../services/json_rpc_peer.dart';
 import '../services/mock_engine_transport.dart';
@@ -13,6 +15,9 @@ typedef ApprovalHandler = Future<ApprovalDecision> Function(ApprovalRequest requ
 typedef TransportFactory = Future<EngineTransport> Function(String workspace);
 
 enum EngineMode { process, mock }
+
+/// `turn/start` error code for a missing provider key (docs/ENGINE_PROTOCOL.md).
+const missingProviderKeyCode = -32001;
 
 /// Single source of truth for the engine connection.
 class EngineRepository {
@@ -50,11 +55,20 @@ class EngineRepository {
   final Map<String, List<Map<String, Object?>>> _early = {};
   final _logs = StreamController<String>.broadcast();
   StreamSubscription<String>? _logSub;
+  int _connectionId = 0;
+  String? _workspace;
+  List<Object?> _turnModes = const [];
 
   EngineMode get mode => _mode;
   bool get isMock => _mode == EngineMode.mock;
   Stream<String> get logs => _logs.stream;
   bool get isConnected => _peer != null && !_peer!.isClosed;
+
+  /// Changes on every [connect]. Engine sessions live only as long as a connection.
+  int get connectionId => _connectionId;
+
+  /// Folder the connected engine works in, as passed to [connect].
+  String? get workspace => isConnected ? _workspace : null;
 
   void setMode(EngineMode nextMode) {
     _mode = nextMode;
@@ -69,6 +83,8 @@ class EngineRepository {
     final peer = JsonRpcPeer(incoming: transport.incoming, send: transport.send);
     _transport = transport;
     _peer = peer;
+    _workspace = workspace;
+    _connectionId++;
     _logSub = transport.logs.listen(_logs.add);
 
     peer
@@ -80,6 +96,7 @@ class EngineRepository {
       'protocolVersion': 0,
       'client': {'name': 'apsara-desktop', 'version': '0.1.0'},
     }) as Map<String, Object?>;
+    _turnModes = result['modes'] as List<Object?>? ?? const [];
     final engine = (result['engine'] as Map<String, Object?>?) ?? const {};
     return EngineInfo(
       name: engine['name'] as String? ?? 'apsara',
@@ -102,12 +119,60 @@ class EngineRepository {
     return result['model'] as String? ?? id;
   }
 
+  /// Providers and their key status, or null when the CLI is too old to say.
+  Future<List<EngineProvider>?> listProviders() async {
+    final Object? result;
+    try {
+      result = await _requirePeer().sendRequest('providers/list');
+    } on JsonRpcError catch (error) {
+      if (error.code == -32601) return null;
+      rethrow;
+    }
+    return [
+      for (final p in ((result as Map<String, Object?>?)?['providers'] as List<Object?>? ?? const []))
+        if (p is Map<String, Object?>) EngineProvider.fromJson(p),
+    ];
+  }
+
+  /// Hands [key] to the engine, which stores it. Returns a warning, or ''.
+  Future<String> setProviderKey(String provider, String key) async {
+    final result = await _requirePeer().sendRequest('providers/setKey', {'provider': provider, 'key': key});
+    return (result as Map<String, Object?>?)?['warning'] as String? ?? '';
+  }
+
+  Future<void> removeProviderKey(String provider) async {
+    await _requirePeer().sendRequest('providers/removeKey', {'provider': provider});
+  }
+
   /// Starts a turn and returns its id plus the event stream. The stream
-  /// closes after a [TurnDone] event.
-  Future<(String, Stream<AgentEvent>)> startTurn({required String sessionId, required String text}) async {
+  /// closes after a [TurnDone] event. When given, [history] replaces what the
+  /// engine remembers of the session. In `plan` [mode] the engine refuses to
+  /// change files or run commands.
+  Future<(String, Stream<AgentEvent>)> startTurn({
+    required String sessionId,
+    required String text,
+    List<Map<String, String>>? history,
+    AgentExecutionMode mode = AgentExecutionMode.chat,
+  }) async {
+    // An older CLI ignores the mode and would go ahead and edit files.
+    if (mode == AgentExecutionMode.plan && !_turnModes.contains(mode.name)) {
+      throw StateError('This version of the Apsara CLI cannot enforce Plan mode. Update the CLI and try again.');
+    }
     final controller = StreamController<AgentEvent>();
-    final result =
-        await _requirePeer().sendRequest('turn/start', {'sessionId': sessionId, 'text': text}) as Map<String, Object?>;
+    final Map<String, Object?> result;
+    try {
+      result = await _requirePeer().sendRequest('turn/start', {
+        'sessionId': sessionId,
+        'text': text,
+        'history': ?history,
+        'mode': mode.name,
+      }) as Map<String, Object?>;
+    } on JsonRpcError catch (error) {
+      if (error.code == missingProviderKeyCode) {
+        throw StateError('${error.message} You can also add a provider key in Settings (⌘,).');
+      }
+      rethrow;
+    }
     final turnId = result['turnId'] as String;
     _turns[turnId] = controller;
     // Events may arrive before the turn/start response; replay them.
@@ -124,6 +189,22 @@ class EngineRepository {
   Future<Map<String, Object?>> undoTurn(String turnId) async {
     final result = await _requirePeer().sendRequest('turn/undo', {'turnId': turnId});
     return (result as Map<String, Object?>?) ?? const {};
+  }
+
+  /// File changes recorded per agent turn, newest first.
+  Future<List<TurnCheckpointSnapshot>> listCheckpoints() async {
+    final Object? result;
+    try {
+      result = await _requirePeer().sendRequest('checkpoints/list');
+    } on JsonRpcError catch (error) {
+      if (error.code == -32601) return const []; // CLI predates this method.
+      rethrow;
+    }
+    final items = (result as Map<String, Object?>?)?['checkpoints'] as List<Object?>? ?? const [];
+    return [
+      for (final item in items)
+        if (item is Map<String, Object?>) TurnCheckpointSnapshot.fromJson(item),
+    ];
   }
 
   Future<void> disconnect() async {

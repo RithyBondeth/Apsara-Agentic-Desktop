@@ -17,8 +17,17 @@ import '../view_models/workspace_view_model.dart';
 /// Opens a workspace and switches to its conversation thread bucket.
 Future<void> openWorkspace(WorkspaceViewModel workspaces, ChatViewModel chat, String path) async {
   if (chat.isRunning) return;
-  await workspaces.open(path);
+  // Switch the chat first so nothing typed meanwhile reaches the wrong project.
   chat.switchWorkspace(path);
+  await workspaces.open(path);
+}
+
+/// Shows thread [id], connecting the engine to the project it belongs to.
+Future<void> openThread(WorkspaceViewModel workspaces, ChatViewModel chat, String id) async {
+  if (chat.isRunning) return;
+  final path = chat.workspaceForThread(id);
+  chat.selectThread(id);
+  if (path != null && path != workspaces.current) await workspaces.open(path);
 }
 
 Future<void> pickAndOpenWorkspace(WorkspaceViewModel workspaces, ChatViewModel chat) async {

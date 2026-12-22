@@ -56,6 +56,7 @@ class ApsaraApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => WorkspaceChangesViewModel(
             demoFallback: config.engineMode == EngineMode.mock,
+            engine: engine,
           )..refresh(seed ? DemoSeedData.cliWorkspace : null),
         ),
         ChangeNotifierProvider(
